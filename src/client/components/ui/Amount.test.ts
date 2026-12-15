@@ -52,6 +52,12 @@ describe("<Amount>", () => {
     expect(html).not.toContain("You owe");
   });
 
+  it("exposes the neutral minus sign only when words do not already convey direction", () => {
+    const html = renderToStaticMarkup(createElement(Amount, { paise: -1234, label: "change", tone: "neutral" }));
+    expect(html).toMatch(/<span class="">−<\/span>₹12.34/);
+    expect(render(-1234)).toMatch(/aria-hidden="true"[^>]*>−</);
+  });
+
   it("speaks another member's position about them, not about the viewer", () => {
     const theyAreOwed = renderToStaticMarkup(
       createElement(Amount, { paise: 383334, label: "net position", subject: "Priya" }),

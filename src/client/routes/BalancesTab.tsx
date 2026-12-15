@@ -4,9 +4,9 @@
 // Cross-ledger net per friend on top. Below, one card per ledger that links to that
 // ledger's Settle tab, where the full plan and its trails live. The per-ledger
 // transfers are still loaded here, because bulk settle needs them.
-import { useCallback, useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import {
   Amount,
   Avatar,
@@ -24,14 +24,14 @@ import {
   Skeleton,
   type LedgerColor,
 } from "~/client/components/ui";
-import { upiLink } from "~/client/routes/SettleUp";
+import { PaymentChoice } from "~/client/routes/SettleUp";
 import {
   qk,
-  useBalances,
+  type LedgerBalances,
   useCrossLedgerBalances,
   useLedgers,
   useMe,
-  useMembers,
+  type Member,
   useOnline,
   type BulkSettleResult,
   type CrossLedgerBalance,
@@ -39,6 +39,7 @@ import {
 } from "~/client/lib/queries";
 import { api } from "~/client/lib/api";
 import { formatPaise } from "~/shared/money";
+import { bulkReadiness } from "./settlementState";
 import { t } from "~/client/i18n";
 
 /** Paise the friend still owes the viewer once bulk settle records `recorded`. `net` is the
@@ -82,57 +83,110 @@ type Contribution = {
 export default function BalancesTab() {
   const friends = useCrossLedgerBalances();
   const ledgers = useLedgers();
-  const [legs, setLegs] = useState<Record<string, Contribution[]>>({});
-  const [bulkFor, setBulkFor] = useState<CrossLedgerBalance | null>(null);
-
-  const report = useCallback((ledgerId: string, list: Contribution[]) => {
-    setLegs((prev) => ({ ...prev, [ledgerId]: list }));
-  }, []);
-
+  const me = useMe();
+  const online = useOnline();
+  const [bulkFor, setBulkFor] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const open = (ledgers.data ?? []).filter((l) => l.archivedAt === null);
-  const all = Object.values(legs).flat();
   const rows = friends.data ?? [];
   const view = queryView(friends);
   const ledgerView = queryView(ledgers);
-  // One primary button per screen: only the first row the viewer has to settle gets it.
-  const firstOwing = rows.find((f) => -f.net < 0)?.userId;
+  const friend = rows.find((f) => f.userId === bulkFor && f.net > 0);
 
+  // Subscribe to the same query keys as ledger detail. Only fetch a plan
+  // when requested, not two extra network requests per ledger on every visit.
+  const balances = useQueries({
+    queries: open.map((l) => ({
+      queryKey: qk.balances(l.id),
+      queryFn: () => api<LedgerBalances>(`/api/ledgers/${l.id}/balances`),
+      enabled: !!friend && online,
+    })),
+  });
+  const members = useQueries({
+    queries: open.map((l) => ({
+      queryKey: qk.members(l.id),
+      queryFn: () => api<Member[]>(`/api/ledgers/${l.id}/members`),
+      enabled: !!friend && online,
+    })),
+  });
+  const sources = [friends, ledgers, me, ...balances, ...members];
+  const readiness = bulkReadiness(sources);
+  const all: Contribution[] = open.flatMap((ledger, index) => {
+    const roster = members[index]?.data ?? [];
+    const myMemberId = roster.find((m) => m.userId === me.data?.id)?.id;
+    return (balances[index]?.data?.transfers ?? [])
+      .filter((tr) => tr.fromMemberId === myMemberId)
+      .map((tr) => ({
+        ledgerId: ledger.id,
+        ledgerName: ledger.name,
+        ledgerColor: ledger.color,
+        ledgerEmoji: ledger.emoji,
+        fromMemberId: tr.fromMemberId,
+        toMemberId: tr.toMemberId,
+        toUserId: roster.find((m) => m.id === tr.toMemberId)?.userId ?? null,
+        amount: tr.amount,
+      }));
+  });
+  if (!online) return <EmptyState title={t("offline.title")} body={t("offline.body")} />;
   return (
     <>
       <PageHeader title={t("tabs.balances")} subtitle={t("balances.subtitle")} />
 
+      {((friends.isError && friends.data) || (ledgers.isError && ledgers.data)) && (
+        <Notice
+          action={
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                void friends.refetch();
+                void ledgers.refetch();
+              }}
+            >
+              {t("action.retry")}
+            </Button>
+          }
+        >
+          {t("settle.receipt.stale")}
+        </Notice>
+      )}
       {view === "loading" && <RowsSkeleton />}
       {view === "error" && <QueryError onRetry={() => friends.refetch()} />}
       {view === "empty" && <EmptyState title={t("empty.balances")} body={t("balances.emptyBody")} />}
       {view === "rows" && (
-        <div className="flex flex-col gap-2">
-          {rows.map((f) => {
-            // The API returns the obligation from THEIR side ("positive = they are
-            // owed, by me"). Every label and colour in this row is written from the
-            // viewer's side, so flip it once, here, rather than at each use.
-            const mine = -f.net;
-            return (
-              <Card key={f.userId} className="flex items-center justify-between gap-2.5">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <Avatar name={f.displayName} />
-                  <div className="min-w-0">
-                    <div className="truncate text-[15px] font-medium">{f.displayName}</div>
-                    <Amount paise={mine} label={t("balances.overall")} />
+        <section>
+          <SectionHeading>{t("settle.receipt.byPerson")}</SectionHeading>
+          <ul className="divide-y divide-[var(--line)] border-y border-[var(--line-2)]">
+            {rows.map((f) => {
+              // The API returns the obligation from THEIR side ("positive = they are
+              // owed, by me"). Every label and colour in this row is written from the
+              // viewer's side, so flip it once, here, rather than at each use.
+              const mine = -f.net;
+              return (
+                <li key={f.userId} className="flex flex-wrap items-center justify-between gap-2.5 py-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Avatar name={f.displayName} />
+                    <div className="min-w-0">
+                      <div className="text-[16px] font-medium [overflow-wrap:anywhere]">{f.displayName}</div>
+                      <Amount paise={mine} label={t("balances.overall")} />
+                    </div>
                   </div>
-                </div>
-                {mine < 0 && (
-                  <Button
-                    size="sm"
-                    variant={f.userId === firstOwing ? "primary" : "ghost"}
-                    onClick={() => setBulkFor(f)}
-                  >
-                    {t("balances.settleUp")}
-                  </Button>
-                )}
-              </Card>
-            );
-          })}
-        </div>
+                  {mine < 0 && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={t("settle.receipt.settleWith", { name: f.displayName })}
+                      disabled={busy}
+                      onClick={() => setBulkFor(f.userId)}
+                    >
+                      {t("balances.settleUp")}
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
 
       {/* Guests have no VPA and no user, so they never reach this tab. Said out
@@ -152,18 +206,39 @@ export default function BalancesTab() {
           {open.length > 0 && (
             <div className="flex flex-col gap-2">
               {open.map((l) => (
-                <LedgerPlan key={l.id} ledger={l} onLegs={report} />
+                <LedgerPlan key={l.id} ledger={l} />
               ))}
             </div>
           )}
         </>
       )}
 
-      <Sheet open={bulkFor !== null} onOpenChange={(o) => !o && setBulkFor(null)} title={t("balances.settleAcross")}>
-        {bulkFor && (
+      <Sheet
+        open={bulkFor !== null}
+        onOpenChange={(o) => !o && !busy && setBulkFor(null)}
+        title={t("balances.settleAcross")}
+      >
+        {readiness === "error" ? (
+          <Notice
+            tone="danger"
+            action={
+              <Button variant="ghost" onClick={() => sources.forEach((q) => void q.refetch())}>
+                {t("settle.receipt.refresh")}
+              </Button>
+            }
+          >
+            {t("settle.receipt.retryBalance")}
+          </Notice>
+        ) : !friend ? (
+          <p role="status">{t("balances.nothingToSettle")}</p>
+        ) : (
           <BulkSettle
-            friend={bulkFor}
-            legs={all.filter((c) => c.toUserId === bulkFor.userId)}
+            key={friend.userId}
+            friend={friend}
+            legs={all.filter((c) => c.toUserId === friend.userId)}
+            busy={busy}
+            setBusy={setBusy}
+            ready={readiness === "ready"}
             onDone={() => setBulkFor(null)}
           />
         )}
@@ -197,34 +272,7 @@ function QueryError({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-function LedgerPlan({ ledger, onLegs }: { ledger: LedgerSummary; onLegs: (id: string, legs: Contribution[]) => void }) {
-  const balances = useBalances(ledger.id);
-  const members = useMembers(ledger.id);
-  const me = useMe();
-
-  const roster = members.data ?? [];
-  const myMemberId = roster.find((m) => m.userId === me.data?.id)?.id;
-  const transfers = balances.data?.transfers ?? [];
-
-  const mine = transfers
-    .filter((tr) => tr.fromMemberId === myMemberId)
-    .map((tr) => ({
-      ledgerId: ledger.id,
-      ledgerName: ledger.name,
-      ledgerColor: ledger.color,
-      ledgerEmoji: ledger.emoji,
-      fromMemberId: tr.fromMemberId,
-      toMemberId: tr.toMemberId,
-      toUserId: roster.find((m) => m.id === tr.toMemberId)?.userId ?? null,
-      amount: tr.amount,
-    }));
-
-  // Serialised dep: the array identity changes every render, the contents don't.
-  const key = JSON.stringify(mine);
-  useEffect(() => {
-    onLegs(ledger.id, JSON.parse(key) as Contribution[]);
-  }, [key, ledger.id, onLegs]);
-
+function LedgerPlan({ ledger }: { ledger: LedgerSummary }) {
   // The whole card is the way in: one target, not a card plus a button repeated per ledger.
   // The link stretches over the card's padding so the entire card is the tap target.
   return (
@@ -252,14 +300,22 @@ function BulkSettle({
   friend,
   legs,
   onDone,
+  busy,
+  setBusy,
+  ready,
 }: {
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+  ready: boolean;
   friend: CrossLedgerBalance;
   legs: Contribution[];
   onDone: () => void;
 }) {
   const qc = useQueryClient();
   const online = useOnline();
-  const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
+  const [method, setMethod] = useState<"upi" | "manual">(friend.vpa ? "upi" : "manual");
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [status, setStatus] = useState("");
   const total = legs.reduce((a, c) => a + c.amount, 0);
   const remainder = bulkRemainder(friend.net, total);
@@ -268,12 +324,14 @@ function BulkSettle({
   // cannot half-apply (SPEC §11). Guests come back in `skipped` - they have no VPA
   // and are settled by hand - rather than being silently dropped.
   async function record() {
+    if (submitting.current || !online || !ready || unconfirmed) return;
+    submitting.current = true;
     setBusy(true);
     setStatus("");
     try {
       const res = await api<BulkSettleResult>("/api/settlements/bulk", {
         method: "POST",
-        body: JSON.stringify({ toUserId: friend.userId, method: friend.vpa ? "upi" : "manual", note: null }),
+        body: JSON.stringify({ toUserId: friend.userId, method, note: null }),
       });
       const done = res.settlements.length;
       const skipped = bulkNotRecorded(res.skipped);
@@ -295,15 +353,19 @@ function BulkSettle({
       if (skipped > 0) pushToast(t("balances.skippedNotRecorded", { count: skipped }), "error");
       onDone();
     } catch {
-      setStatus(t("settle.failed"));
+      setUnconfirmed(true);
+      pushToast(t("settle.receipt.uncertain"), "error");
+      setStatus(t("settle.receipt.uncertain"));
     } finally {
       for (const key of [qk.crossLedger, qk.ledgers]) qc.invalidateQueries({ queryKey: key });
       for (const leg of legs) qc.invalidateQueries({ queryKey: qk.balances(leg.ledgerId) });
+      submitting.current = false;
       setBusy(false);
     }
   }
 
-  if (legs.length === 0) return <p className="text-[13px]">{t("balances.nothingToSettle")}</p>;
+  if (!ready && !unconfirmed) return <p role="status">{t("settle.receipt.pendingBalance")}</p>;
+  if (!unconfirmed && legs.length === 0) return <p className="text-[13px]">{t("balances.nothingToSettle")}</p>;
 
   return (
     <>
@@ -326,37 +388,31 @@ function BulkSettle({
         <SectionHeading as="h3">{t("balances.contributing")}</SectionHeading>
         <ul className="flex flex-col gap-1">
           {legs.map((c) => (
-            <li key={c.ledgerId} className="flex items-center gap-2.5 py-1">
+            <li key={c.ledgerId} className="flex flex-wrap items-center gap-2.5 border-b border-[var(--line)] py-2">
               <LedgerMark color={c.ledgerColor} emoji={c.ledgerEmoji} name={c.ledgerName} size="sm" />
-              <span className="min-w-0 flex-1 truncate text-[15px]">{c.ledgerName}</span>
+              <span className="min-w-0 flex-[1_1_8rem] text-[15px] [overflow-wrap:anywhere]">{c.ledgerName}</span>
               <Amount paise={c.amount} label={t("settle.suggested")} tone="neutral" />
             </li>
           ))}
         </ul>
       </div>
 
-      {friend.vpa ? (
-        <a
-          href={upiLink({ vpa: friend.vpa, name: friend.displayName, paise: total, note: t("app.name") })}
-          className={`mb-3 inline-flex min-h-11 items-center rounded-[6px] border px-4 text-[14px] ${focusRing}`}
-          style={{ borderColor: "var(--line-2)", color: "var(--ink)" }}
-        >
-          {t("settle.payUpi")}
-        </a>
-      ) : (
-        <p className="mb-3 text-[13px]" style={{ color: "var(--ink-3)" }}>
-          {t("settle.noVpa", { name: friend.displayName })}
-        </p>
-      )}
-
+      <PaymentChoice
+        method={method}
+        onChange={setMethod}
+        vpa={friend.vpa}
+        name={friend.displayName}
+        paise={total}
+        disabled={busy || !online || !ready || unconfirmed}
+      />
       <p role="status" aria-live="polite" className="mb-2 text-[13px]" style={{ color: "var(--ink-2)" }}>
         {status}
       </p>
 
       <p className="mb-2 text-[13px]" style={{ color: "var(--ink-2)" }}>
-        {t("balances.recordAllHint")}
+        {t("settle.receipt.recordHint")} {t("balances.recordAllHint")}
       </p>
-      <Button block isLoading={busy} onClick={record}>
+      <Button block disabled={unconfirmed || !ready || !online} isLoading={busy} onClick={record}>
         {t("balances.recordAll")}
       </Button>
     </>

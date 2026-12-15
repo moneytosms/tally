@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { focusRing } from "./focus";
+import { focusRing, useModalFocus } from "./focus";
 import { Icon } from "./Icon";
 import { t } from "~/client/i18n";
 
@@ -7,7 +7,6 @@ import { t } from "~/client/i18n";
 // mounted this long after close so the slide-down actually plays instead of
 // the sheet just vanishing (issue #45).
 const CLOSE_MS = 180;
-const FOCUSABLE = "button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled)";
 
 /** Bottom sheet / modal. Escape and backdrop close it; focus moves in, Tab stays
  *  inside it, and focus returns to whatever opened it. The slide transitions are killed by the global
@@ -25,67 +24,28 @@ export function Sheet({
 }) {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
-  // Callers pass inline arrows. Read the latest one through a ref so a parent
-  // re-render does not re-run the open effects and pull focus out of an input.
-  const onOpenChangeRef = useRef(onOpenChange);
-  useEffect(() => {
-    onOpenChangeRef.current = onOpenChange;
-  });
   // Stays true through the close animation - `open` itself flips the instant
   // the caller asks, which would otherwise unmount before the transition runs.
+  // Capture the trigger before mounting children: a native autoFocus input
+  // otherwise becomes its own return target.
+  const trigger = useRef<HTMLElement | null>(null);
   const [mounted, setMounted] = useState(open);
 
   useEffect(() => {
-    if (open) return setMounted(true);
+    if (open) {
+      trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      return setMounted(true);
+    }
     const timer = setTimeout(() => setMounted(false), CLOSE_MS);
     return () => clearTimeout(timer);
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    opener.current = document.activeElement as HTMLElement | null;
-    // Tab stays inside the panel; the panel itself counts as the first stop.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") return onOpenChangeRef.current(false);
-      const el = panel.current;
-      if (e.key !== "Tab" || !el) return;
-      const items = el.querySelectorAll<HTMLElement>(FOCUSABLE);
-      const first = items[0];
-      const last = items[items.length - 1];
-      const active = document.activeElement;
-      if (!first || !last) return e.preventDefault();
-      if (!el.contains(active)) {
-        e.preventDefault();
-        first.focus();
-      } else if (e.shiftKey && (active === first || active === el)) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
-      opener.current?.focus();
-    };
-  }, [open]);
-
-  // Runs once the panel is in the DOM. A child's autofocus has already run by
-  // then, so this only moves focus when nothing inside the panel has it yet.
-  useEffect(() => {
-    if (!open || !mounted || !panel.current || panel.current.contains(document.activeElement)) return;
-    panel.current.focus();
-  }, [open, mounted]);
+  useModalFocus(panel, open && mounted, () => onOpenChange(false), trigger);
 
   if (!mounted) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col justify-end md:items-center md:justify-center">
+    <div inert={!open} className="fixed inset-0 z-50 flex flex-col justify-end md:items-center md:justify-center">
       <div
         className="absolute inset-0"
         style={{
@@ -103,16 +63,16 @@ export function Sheet({
         // dvh, not vh: on mobile Chrome vh is the LARGEST viewport, so a 90vh
         // sheet can run under the URL bar and hide its own submit button.
         // md+: a centred dialog, not a bottom sheet (animation keyed in tokens.css).
-        className={`paper-ground relative max-h-[90dvh] overflow-auto rounded-t-[14px] outline-none border-t md:max-h-[85dvh] md:w-full md:max-w-[520px] md:rounded-[14px] md:border ${
+        className={`paper-ground relative flex max-h-[90dvh] flex-col overflow-hidden rounded-t-[14px] outline-none border-t md:max-h-[85dvh] md:w-full md:max-w-[520px] md:rounded-[14px] md:border ${
           open ? "sheet-in" : "sheet-out"
         }`}
         style={{ background: "var(--paper)", borderColor: "var(--line)" }}
       >
         <div
-          className="sticky top-0 flex items-center gap-3 border-b px-4 py-3"
+          className="relative flex shrink-0 items-center gap-3 border-b px-4 py-3"
           style={{ background: "var(--paper)", borderColor: "var(--line)" }}
         >
-          <h2 id={titleId} className="serif flex-1 text-[19px]">
+          <h2 id={titleId} className="serif min-w-0 flex-1 truncate text-[19px]">
             {title}
           </h2>
           <button
@@ -125,7 +85,9 @@ export function Sheet({
             <Icon name="close" />
           </button>
         </div>
-        <div className="pad-safe-bottom px-4 py-4">{children}</div>
+        <div className="relative flex min-h-0 flex-col overflow-y-auto overscroll-contain px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+          {children}
+        </div>
       </div>
     </div>
   );

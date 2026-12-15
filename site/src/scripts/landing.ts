@@ -53,39 +53,31 @@ for (const btn of qa<HTMLButtonElement>(".mb__btn")) {
   });
 }
 
+/* Screenshot links still open the original files without JavaScript. */
+const viewer = q<HTMLDialogElement>(".viewer");
+if (viewer && typeof viewer.showModal === "function") {
+  for (const link of qa<HTMLAnchorElement>(".phone__frame")) {
+    link.setAttribute("aria-haspopup", "dialog");
+    link.addEventListener("click", (event) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      const image = new Image();
+      image.alt = link.querySelector("img")!.alt;
+      image.src = link.href;
+      viewer.querySelector(".viewer__image")!.replaceChildren(image);
+      viewer.querySelector("#viewer-title")!.textContent = link.nextElementSibling!.textContent;
+      viewer.showModal();
+      viewer.scrollTop = 0;
+    });
+  }
+}
+
 /* ---------- motion ---------- */
 gsap.registerPlugin(ScrollTrigger);
 root.setAttribute("data-live", "1");
 
 const mm = gsap.matchMedia();
-mm.add("(prefers-reduced-motion: no-preference)", () => {
-  /* hero: the conductor's punch, once the reader starts scrolling */
-  const ticket = q(".ticket");
-  const hole = q(".punch__hole");
-  const chad = q(".punch__chad");
-  if (ticket && hole && chad) {
-    gsap.set(hole, { opacity: 0, scale: 0, svgOrigin: "32 32" });
-    const punch = () => {
-      const tl = gsap.timeline();
-      tl.to(ticket, { y: 4, duration: 0.07, ease: "power2.in" })
-        .set(hole, { opacity: 1 }, "<")
-        .to(hole, { scale: 1, duration: 0.24, ease: "back.out(3)" }, "<")
-        .to(ticket, { y: 0, duration: 0.5, ease: "elastic.out(1, 0.35)" }, ">-0.02")
-        .fromTo(chad, { opacity: 1, x: 0, y: 0, rotation: 0, svgOrigin: "32 32" }, { opacity: 0, x: 12, y: 78, rotation: 220, duration: 0.95, ease: "power2.in" }, "<0.04");
-    };
-    ScrollTrigger.create({ start: 50, end: "max", once: true, onEnter: punch });
-  }
-
-  /* the bill writes itself, line by line */
-  const lines = qa(".parchi__line");
-  if (lines.length) {
-    gsap.fromTo(
-      lines,
-      { clipPath: "inset(0 100% 0 0)" },
-      { clipPath: "inset(0 0% 0 0)", duration: 0.6, ease: "power2.out", stagger: 0.24, scrollTrigger: { trigger: ".parchi", start: "top 72%", once: true } },
-    );
-  }
-
+mm.add("(min-width: 900px) and (min-height: 640px) and (prefers-reduced-motion: no-preference)", () => {
   /* kolam: scrubbed from tangle to plan */
   const svg = q<SVGSVGElement>(".kolam");
   const grid = q(".kolam__grid");
@@ -127,6 +119,39 @@ mm.add("(prefers-reduced-motion: no-preference)", () => {
       tl.fromTo(heads[i]!, { opacity: 0 }, { opacity: 1, duration: 0.25 }, 7.35 + i * 0.45);
     });
     tl.to({}, { duration: 1.2 }, 9.2);
+    return () => {
+      svg.classList.add("is-plan");
+      fig.classList.remove("is-tangle");
+    };
+  }
+});
+
+mm.add("(prefers-reduced-motion: no-preference)", () => {
+  /* hero: the conductor's punch, once the reader starts scrolling */
+  const ticket = q(".ticket");
+  const hole = q(".punch__hole");
+  const chad = q(".punch__chad");
+  if (ticket && hole && chad) {
+    gsap.set(hole, { opacity: 0, scale: 0, svgOrigin: "32 32" });
+    const punch = () => {
+      const tl = gsap.timeline();
+      tl.to(ticket, { y: 4, duration: 0.07, ease: "power2.in" })
+        .set(hole, { opacity: 1 }, "<")
+        .to(hole, { scale: 1, duration: 0.24, ease: "back.out(3)" }, "<")
+        .to(ticket, { y: 0, duration: 0.5, ease: "elastic.out(1, 0.35)" }, ">-0.02")
+        .fromTo(chad, { opacity: 1, x: 0, y: 0, rotation: 0, svgOrigin: "32 32" }, { opacity: 0, x: 12, y: 78, rotation: 220, duration: 0.95, ease: "power2.in" }, "<0.04");
+    };
+    ScrollTrigger.create({ start: 50, end: "max", once: true, onEnter: punch });
+  }
+
+  /* the bill writes itself, line by line */
+  const lines = qa(".parchi__line");
+  if (lines.length) {
+    gsap.fromTo(
+      lines,
+      { clipPath: "inset(0 100% 0 0)" },
+      { clipPath: "inset(0 0% 0 0)", duration: 0.6, ease: "power2.out", stagger: 0.24, scrollTrigger: { trigger: ".parchi", start: "top 72%", once: true } },
+    );
   }
 
   /* standee: stamps thump down */
@@ -139,7 +164,7 @@ mm.add("(prefers-reduced-motion: no-preference)", () => {
       const at = 0.15 + i * 0.5;
       tl.fromTo(
         s,
-        { opacity: 0, scale: 2.5, rotate: rot + 9 },
+        { opacity: 0, scale: 1.15, rotate: rot + 3 },
         { opacity: 0.93, scale: 1, rotate: rot, duration: 0.22, ease: "power4.in" },
         at,
       )
@@ -161,7 +186,7 @@ mm.add("(prefers-reduced-motion: no-preference)", () => {
   /* luggage tag swings on its string */
   const tag = q(".tag-luggage");
   if (tag) {
-    gsap.fromTo(tag, { rotation: -10 }, { rotation: 3, duration: 2.4, ease: "elastic.out(1, 0.22)", scrollTrigger: { trigger: tag, start: "top 82%", once: true } });
+    gsap.fromTo(tag, { rotation: -2 }, { rotation: 3, duration: 1.2, ease: "power2.out", scrollTrigger: { trigger: tag, start: "top 82%", once: true } });
   }
 });
 

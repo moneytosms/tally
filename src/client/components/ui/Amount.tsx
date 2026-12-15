@@ -85,7 +85,7 @@ export function Amount({
       >
         {online ? (
           <>
-            <span aria-hidden="true" className={hero ? "mr-0.5 font-normal" : ""}>
+            <span aria-hidden={directionText ? true : undefined} className={hero ? "mr-0.5 font-normal" : ""}>
               {sign}
             </span>
             {hero ? <HeroFigure text={formatPaise(Math.abs(paise))} /> : formatPaise(Math.abs(paise))}

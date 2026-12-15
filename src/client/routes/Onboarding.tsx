@@ -2,11 +2,12 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { useQueryClient } from "@tanstack/react-query";
-import { Button, Field, Input, Mark, Notice, focusRing, pushToast } from "~/client/components/ui";
+import { Button, Field, Input, Mark, Notice, focusRing, ScreenSkeleton } from "~/client/components/ui";
 import { api } from "~/client/lib/api";
-import { qk, useMe } from "~/client/lib/queries";
+import { qk, useMe, type Me } from "~/client/lib/queries";
 import { classifyAuthError, isEmbeddedIosBrowser, plainFailure, type AuthFailure } from "~/client/lib/passkey";
 import { emailProblem, newPasswordProblem, passwordErrorKey, signInWithPassword, signUp } from "~/client/lib/authApi";
+import { inviteDestination, joinAs, type InviteOutcome } from "./inviteDestination";
 import { t } from "~/client/i18n";
 
 type RegistrationOptions = Parameters<typeof startRegistration>[0]["optionsJSON"];
@@ -95,11 +96,15 @@ const Or = () => (
 );
 
 export function Onboarding() {
+  const [params] = useSearchParams();
+  return <Welcome key={params.toString()} params={params} />;
+}
+
+function Welcome({ params }: { params: URLSearchParams }) {
   const me = useMe();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [params] = useSearchParams();
-  const inviteToken = params.get("invite");
+  const inviteToken = params.has("recovery") ? null : params.get("invite");
   // Recovery re-enrols an account that already exists, so there is no name to
   // ask for - go straight to the passkey step.
   const recoveryToken = params.get("recovery");
@@ -117,6 +122,12 @@ export function Onboarding() {
   // The URL param is only a prefill - sign-up is reachable without ever
   // following a link, so the code itself has to be a typed, editable field.
   const [inviteCode, setInviteCode] = useState(inviteToken ?? "");
+  const [afterVpa, setAfterVpa] = useState("/");
+  const [pending, setPending] = useState<{
+    token: string;
+    addVpa: boolean;
+    problem: Extract<InviteOutcome, { problem: string }>["problem"];
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<AuthFailure | null>(null);
 
@@ -130,12 +141,73 @@ export function Onboarding() {
     if (halfEnrolled) setView((v) => (v === "passkey" || v === "vpa" ? v : "passkey"));
   }, [halfEnrolled]);
 
-  // Registration signs you in, so `me.data` becomes truthy BEFORE the VPA step gets
-  // to render. Without the step check that redirect fires first and the VPA prompt
-  // is unreachable for every new account. The `complete` check is the other half:
-  // a half-finished enrolment must not be bounced into an app it cannot get back
-  // out of - there is no second way to add the credential it is missing.
-  if (me.data && complete && view !== "vpa") return <Navigate to="/" replace />;
+  const finish = async (account: Me, token: string | null, addVpa = false) => {
+    let destination = "/";
+    if (token !== null) {
+      const outcome = await joinAs(token, account.id);
+      if ("problem" in outcome) {
+        setPending({ token, addVpa, problem: outcome.problem });
+        if (outcome.problem === "changed") {
+          qc.removeQueries({ predicate: (query) => query.queryKey[0] !== qk.me[0] });
+          await qc.resetQueries({ queryKey: qk.me });
+        }
+        return;
+      }
+      destination = outcome.destination;
+      void qc.invalidateQueries({ queryKey: qk.ledgers });
+    }
+    if (addVpa) {
+      setAfterVpa(destination);
+      setView("vpa");
+    } else {
+      navigate(destination, { replace: true });
+    }
+  };
+
+  const signedIn = async (account: Me, token: string | null, addVpa = false) => {
+    // A pending anonymous /me must not overwrite a successful auth response.
+    await qc.cancelQueries({ queryKey: qk.me });
+    qc.setQueryData(qk.me, account);
+    await finish(account, token, addVpa);
+  };
+
+  // Do not consume an invite just because a signed-in visitor opened a URL.
+  // Neither the ledger nor its members are public before acceptance.
+  if (me.data && complete && view !== "vpa") {
+    const account = me.data;
+    const token = pending?.token ?? inviteToken;
+    if (token === null) return busy ? <ScreenSkeleton /> : <Navigate to="/" replace />;
+    const join = async () => {
+      setBusy(true);
+      try {
+        await finish(account, token, pending?.addVpa);
+      } finally {
+        setBusy(false);
+      }
+    };
+    return (
+      <main className="paper-ground h-full overflow-auto">
+        <div className="mx-auto flex max-w-[420px] flex-col gap-4 px-5 py-10">
+          <Mark size={28} />
+          <h1 className="serif text-[26px]">{t("onboarding.inviteTitle")}</h1>
+          <div className="border-y border-[var(--line)] py-3 wrap-anywhere">
+            <p className="text-[13px] text-[var(--ink-2)]">{t("onboarding.joinAs")}</p>
+            <p className="text-[17px] font-medium">{account.displayName}</p>
+            {account.email && <p className="text-[14px] text-[var(--ink-2)]">{account.email}</p>}
+          </div>
+          {pending && <Notice tone="danger">{t(`onboarding.joinProblem.${pending.problem}`)}</Notice>}
+          {pending?.problem !== "unavailable" && (
+            <Button block isLoading={busy} onClick={join}>
+              {t(pending?.problem === "retry" ? "action.retry" : "onboarding.acceptInvite")}
+            </Button>
+          )}
+          <Button variant="ghost" disabled={busy} onClick={() => navigate("/", { replace: true })}>
+            {t("onboarding.backToLedgers")}
+          </Button>
+        </div>
+      </main>
+    );
+  }
 
   const fail = (e: unknown, ceremony: "register" | "signIn") => setFailure(classifyAuthError(e, ceremony));
 
@@ -153,19 +225,11 @@ export function Onboarding() {
         body: JSON.stringify({ displayName: displayName || "-", inviteToken: invite, recoveryToken }),
       });
       const attestation = await startRegistration({ optionsJSON });
-      await api("/api/auth/register/verify", {
+      const registered = await api<Me>("/api/auth/register/verify", {
         method: "POST",
         body: JSON.stringify({ displayName, inviteToken: invite, response: attestation }),
       });
-      // Account and passkey already exist, so a failed accept must not be reported
-      // as a failed registration. Signed in either way.
-      if (invite)
-        await api(`/api/invites/${invite}/accept`, { method: "POST" }).catch(() =>
-          pushToast(t("onboarding.inviteNotAccepted"), "error"),
-        );
-      // Step BEFORE the invalidate: refetching `me` re-runs the redirect guard above.
-      setView("vpa");
-      await qc.invalidateQueries({ queryKey: qk.me });
+      await signedIn(registered, invite ?? null, true);
     } catch (e) {
       fail(e, "register");
       // The account may now exist even though the passkey does not - options
@@ -186,16 +250,11 @@ export function Onboarding() {
     try {
       const optionsJSON = await api<AuthenticationOptions>("/api/auth/login/options", { method: "POST" });
       const assertion = await startAuthentication({ optionsJSON });
-      await api("/api/auth/login/verify", { method: "POST", body: JSON.stringify({ response: assertion }) });
-      // Someone who already has an account can still be invited to a new ledger.
-      // Without this the invite is silently dropped the moment they sign in. Signed
-      // in already, so a failed accept is reported as that, not as a failed sign-in.
-      if (inviteToken)
-        await api(`/api/invites/${inviteToken}/accept`, { method: "POST" }).catch(() =>
-          pushToast(t("onboarding.inviteNotAccepted"), "error"),
-        );
-      await qc.invalidateQueries({ queryKey: qk.me });
-      navigate("/", { replace: true });
+      const account = await api<Me>("/api/auth/login/verify", {
+        method: "POST",
+        body: JSON.stringify({ response: assertion }),
+      });
+      await signedIn(account, inviteToken);
     } catch (e) {
       fail(e, "signIn");
     } finally {
@@ -213,18 +272,10 @@ export function Onboarding() {
     setBusy(true);
     setFailure(null);
     try {
-      await signInWithPassword({ email, password });
+      const account = await signInWithPassword({ email, password });
       // Never kept around: the value that signed them in is gone the moment it has.
       setPassword("");
-      // An existing account following an invite still needs the invite applied -
-      // signup consumed nothing on this path.
-      // Signed in already: a failed accept is not a failed sign-in.
-      if (inviteToken)
-        await api(`/api/invites/${inviteToken}/accept`, { method: "POST" }).catch(() =>
-          pushToast(t("onboarding.inviteNotAccepted"), "error"),
-        );
-      await qc.invalidateQueries({ queryKey: qk.me });
-      navigate("/", { replace: true });
+      await signedIn(account, inviteToken);
     } catch (err) {
       // 401 says nothing about whether the address exists here - both halves of
       // "wrong email" and "wrong password" collapse into the one sentence.
@@ -249,12 +300,11 @@ export function Onboarding() {
     try {
       const created = await signUp({ inviteToken: invite, displayName: displayName.trim(), email, password });
       setPassword("");
-      // Signup already consumed the invite and set the session cookie, so there
-      // is no accept call here. Navigate BEFORE invalidating `me`: the redirect
-      // guard above sends every signed-in visitor to "/" and would swallow the
-      // ledger the invite just joined them to.
-      navigate(created.ledgerId ? `/ledgers/${created.ledgerId}` : "/", { replace: true });
-      await qc.invalidateQueries({ queryKey: qk.me });
+      // Password signup already consumed the invite. Never POST it twice.
+      const { ledgerId, ...account } = created;
+      await qc.cancelQueries({ queryKey: qk.me });
+      qc.setQueryData(qk.me, account);
+      navigate(inviteDestination(ledgerId), { replace: true });
     } catch (err) {
       setFailure(plainFailure(passwordErrorKey(err, "onboarding.signUpFailed")));
     } finally {
@@ -268,7 +318,7 @@ export function Onboarding() {
       if (!skip && vpa.trim() !== "")
         await api("/api/me", { method: "PATCH", body: JSON.stringify({ vpa: vpa.trim() }) });
       await qc.invalidateQueries({ queryKey: qk.me });
-      navigate("/", { replace: true });
+      navigate(afterVpa, { replace: true });
     } catch (e) {
       fail(e, "register");
     } finally {

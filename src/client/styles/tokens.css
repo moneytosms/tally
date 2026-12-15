@@ -12,6 +12,7 @@
 
   --line: #e0d9c8;
   --line-2: #cfc6b1;
+  --control-edge: #76806e;
 
   --ink: #23241d;
   --ink-2: #5c5f52;
@@ -65,6 +66,7 @@
 
   --line: #e0d9c8;
   --line-2: #cfc6b1;
+  --control-edge: #76806e;
 
   --ink: #23241d;
   --ink-2: #5c5f52;
@@ -106,6 +108,7 @@
 
     --line: #2e3128;
     --line-2: #3d4134;
+    --control-edge: #777e6b;
 
     --ink: #e8e6da;
     --ink-2: #a3a595;
@@ -145,6 +148,7 @@
 
   --line: #2e3128;
   --line-2: #3d4134;
+  --control-edge: #777e6b;
 
   --ink: #e8e6da;
   --ink-2: #a3a595;
@@ -184,6 +188,7 @@
 
   --line: #ecd8de;
   --line-2: #dcc0c9;
+  --control-edge: #877480;
 
   --ink: #2b1f26;
   --ink-2: #5e4a55;
@@ -222,6 +227,7 @@
 
   --line: #d5dfe9;
   --line-2: #bccbd9;
+  --control-edge: #6d7989;
 
   --ink: #17222c;
   --ink-2: #465563;
@@ -261,6 +267,7 @@
 
   --line: #2b2540;
   --line-2: #3a3253;
+  --control-edge: #7f759b;
 
   --ink: #e6e2f2;
   --ink-2: #b0a9c8;
@@ -302,6 +309,7 @@
 
   --line: #2f2621;
   --line-2: #40342c;
+  --control-edge: #847567;
 
   --ink: #f0e7dd;
   --ink-2: #b3a496;
@@ -365,6 +373,22 @@ body {
     "Segoe UI",
     sans-serif;
   overscroll-behavior: none;
+}
+
+/* Bind roles on the theme boundary, including nested theme previews. Lines
+   divide paper; control edges must remain visible on the sunken surface too. */
+:root,
+[data-theme] {
+  --surface: var(--paper);
+  --surface-raised: var(--paper-2);
+  --surface-field: var(--paper-sunk);
+  --foreground: var(--ink);
+  --supporting: var(--ink-2);
+  --action: var(--moss-2);
+  --on-action: var(--paper-2);
+  --action-hover: color-mix(in srgb, var(--action) 85%, var(--ink));
+  --danger: color-mix(in srgb, var(--clay) 85%, var(--ink));
+  --focus: var(--action);
 }
 
 /* No grey flash on tap. Focus rings are drawn by focusRing, not by the browser. */

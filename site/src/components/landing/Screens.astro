@@ -26,7 +26,7 @@ const shots = Object.entries(found)
         <div class="sec__head">
           <p class="label"><span class="no">No. 07</span> The real thing</p>
           <h2 id="screens-title" class="h2">Straight from the app.</h2>
-          <p class="lede">Real screens from the demo ledgers, not mock-ups.</p>
+          <p class="lede">Open any screen for a closer look.</p>
         </div>
       </div>
       <div class="screens" tabindex="0" role="region" aria-label="App screenshots, scroll sideways">
@@ -34,15 +34,22 @@ const shots = Object.entries(found)
           {shots.map(({ key, img }) => (
             <li class="phone">
               <figure>
-                <div class="phone__frame">
+                <a class="phone__frame" href={img.src} aria-label={`Enlarge: ${info[key]?.cap ?? key}`}>
                   <Image src={img} alt={info[key]?.alt ?? key.replace(/-/g, " ")} widths={[220, 330, 440]} sizes="(min-width: 1200px) 176px, 220px" loading="lazy" decoding="async" />
-                </div>
+                </a>
                 <figcaption class="cond">{info[key]?.cap ?? key.replace(/-/g, " ")}</figcaption>
               </figure>
             </li>
           ))}
         </ul>
       </div>
+      <dialog class="viewer" aria-labelledby="viewer-title">
+        <form method="dialog">
+          <strong id="viewer-title"></strong>
+          <button class="btn btn--sm">Close</button>
+        </form>
+        <div class="viewer__image"></div>
+      </dialog>
     </section>
   )
 }

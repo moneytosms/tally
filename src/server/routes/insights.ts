@@ -142,6 +142,9 @@ insights.get("/insights", requireSession, async (c) => {
       if (toMs !== undefined && e.paidAt > toMs) continue;
 
       if (e.payerMemberId === memberId) {
+        // Count the union of paid and split expenses, even when refunds
+        // offset the payments exactly. A payer with a split counts once.
+        expenseIds.add(e.id);
         paid += e.total;
         activeLedgerIds.add(ledger.id);
       }
@@ -190,8 +193,7 @@ insights.get("/ledgers/:ledgerId/insights", requireSession, requireMember, async
 
   // listMembersForActivity, not listMembers: a member who left after paying or
   // sharing an expense must still get a name here - this is an insight, not a
-  // balance. (Zero-value entries are filtered client-side, so including every
-  // non-deleted member, current or departed, is harmless.)
+  // balance. Show both columns, including zeros, for every named member.
   const [expenses, members, categories, users] = await Promise.all([
     db.listExpenses(ledgerId),
     db.listMembersForActivity(ledgerId),

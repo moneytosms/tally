@@ -699,13 +699,15 @@ function handle(path: string, init?: RequestInit): unknown {
         return v && (share !== undefined || e.payerMemberId === v.id) ? [{ e, v, spent: share ?? 0 }] : [];
       });
     const withUser = new Map<string, { count: number; total: Paise }>();
-    for (const { e } of mine)
+    for (const { e, v, spent } of mine) {
+      if (!e.splits.some((split) => split.memberId === v.id)) continue;
       for (const s of e.splits) {
         const u = S.members.find((x) => x.id === s.memberId)?.userId;
         if (!u || u === ME) continue;
         const a = withUser.get(u) ?? { count: 0, total: 0 };
-        withUser.set(u, { count: a.count + 1, total: a.total + e.total });
+        withUser.set(u, { count: a.count + 1, total: a.total + spent });
       }
+    }
     return {
       totals: {
         spent: mine.reduce((a, r) => a + r.spent, 0),

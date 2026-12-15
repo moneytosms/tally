@@ -24,6 +24,7 @@ import {
   type LedgerSummary,
   type Member,
 } from "~/client/lib/queries";
+import { canPrintReport } from "./settlementState";
 import { t } from "~/client/i18n";
 
 type Edge = LedgerBalances["transfers"][number];
@@ -45,11 +46,25 @@ export default function SettleReport() {
 
   const [l, b, m, i, e] = [ledger.data, balances.data, members.data, insights.data, expenses.data];
   const loaded = Boolean(l && b && m && i && e);
-  const failed = [ledger, balances, members, insights, expenses].some((q) => q.isError);
+  const sources = [ledger, balances, members, insights, expenses];
+  const failed = sources.some((q) => q.isError);
+  const refreshing = sources.some((q) => q.fetchStatus !== "idle");
+  const printable = canPrintReport(online, loaded, failed, refreshing);
 
   let body: ReactNode;
   if (!online) body = <EmptyState title={t("offline.title")} body={t("offline.body")} />;
-  else if (failed) body = <EmptyState title={t("error.generic")} body={t("error.network")} />;
+  else if (failed)
+    body = (
+      <EmptyState
+        title={t("error.generic")}
+        body={t("error.network")}
+        action={
+          <Button variant="ghost" onClick={() => sources.forEach((q) => void q.refetch())}>
+            {t("action.retry")}
+          </Button>
+        }
+      />
+    );
   else if (!l || !b || !m || !i || !e) body = <ScreenSkeleton />;
   else body = <Report ledger={l} balances={b} members={m} insights={i} expenses={e} generated={generated} />;
 
@@ -64,17 +79,17 @@ export default function SettleReport() {
           {t("report.back")}
         </Link>
         <div className="flex items-center gap-2.5">
-          {online && !loaded && !failed && (
+          {online && !printable && !failed && (
             <span className="text-[13px]" style={muted}>
               {t("report.printWaiting")}
             </span>
           )}
-          <Button size="sm" disabled={!online || !loaded} onClick={() => window.print()}>
+          <Button size="sm" disabled={!printable} onClick={() => window.print()}>
             {t("settle.export.pdf")}
           </Button>
         </div>
       </div>
-      {body}
+      <div className={printable ? undefined : "no-print"}>{body}</div>
     </>
   );
 }
@@ -200,7 +215,7 @@ function Report({
             <p className="mb-3 text-[13px]" style={muted}>
               {t("settle.netExplain")}
             </p>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto [overflow-wrap:anywhere]">
               <table className="w-full min-w-[520px] border-collapse">
                 <caption className="mb-2 text-left text-[13px]" style={muted}>
                   {t("report.positionsCaption")}
@@ -333,7 +348,7 @@ function Report({
                 {t("settle.noSettlements")}
               </p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto [overflow-wrap:anywhere]">
                 <table className="w-full min-w-[560px] border-collapse">
                   <caption className="sr-only">{t("settle.settlementsHeading")}</caption>
                   <thead>
@@ -398,7 +413,7 @@ function Report({
                     <CategoryChart data={insights.byCategory} />
                   </Suspense>
                 )}
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto [overflow-wrap:anywhere]">
                   <table className="w-full min-w-[360px] border-collapse">
                     <caption className="sr-only">{t("insights.byCategory")}</caption>
                     <thead>
@@ -445,7 +460,7 @@ function Report({
                 <h3 className="mb-1 text-[13px] font-medium">{t("insights.byMember")}</h3>
                 <MemberPie title={t("insights.paid")} data={pie("paid")} />
                 <MemberPie title={t("insights.share")} data={pie("share")} />
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto [overflow-wrap:anywhere]">
                   <table className="w-full min-w-[360px] border-collapse">
                     <caption className="sr-only">{t("insights.byMember")}</caption>
                     <thead>
@@ -489,7 +504,7 @@ function Report({
 
           <section className="print-block">
             <SectionHeading>{t("report.expenses")}</SectionHeading>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto [overflow-wrap:anywhere]">
               <table className="w-full min-w-[560px] border-collapse">
                 <caption className="mb-2 text-left text-[13px]" style={muted}>
                   {t("report.expensesCaption")}

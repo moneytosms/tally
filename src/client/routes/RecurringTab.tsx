@@ -5,7 +5,6 @@ import { useParams } from "react-router";
 import {
   Amount,
   Avatar,
-  Badge,
   Button,
   Card,
   ConfirmDialog,
@@ -40,6 +39,7 @@ import {
 import { ApiError } from "~/client/lib/api";
 import { formatDate } from "~/client/lib/format";
 import { t } from "~/client/i18n";
+import { nextAlarmAt } from "~/shared/recurrence";
 import type { SplitMode } from "~/shared/money";
 
 type IntervalUnit = "day" | "week" | "month";
@@ -52,20 +52,25 @@ const unitLabel = (unit: IntervalUnit, count: number) =>
 const epochToDateInput = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const dateInputToEpoch = (s: string) => Date.parse(`${s}T00:00:00Z`);
 
-function CadenceRow({ series }: { series: Series }) {
-  const isPaused = series.pausedAt !== null;
-  return (
-    <div className="text-[13px]" style={{ color: "var(--ink-3)" }}>
-      {t("recurring.every")} {series.intervalCount} {unitLabel(series.intervalUnit, series.intervalCount)}
-      {/* A paused series already carries the Paused badge on its row. */}
-      {!isPaused && (
-        <>
-          {" · "}
-          {t("recurring.nextOn", { date: formatDate(series.nextOccurrenceAt) })}
-        </>
-      )}
-    </div>
-  );
+// Match the scheduler's exclusive end bound. Pausing must not show a stale due date.
+type Schedule = Pick<Series, "pausedAt" | "nextOccurrenceAt" | "startAt" | "endAt" | "intervalUnit" | "intervalCount">;
+export function groupSeries<T extends Schedule>(rows: readonly T[]) {
+  const scheduled: T[] = [];
+  const paused: T[] = [];
+  const ended: T[] = [];
+  for (const row of rows) {
+    if (row.pausedAt !== null) paused.push(row);
+    else if (nextAlarmAt(row, row.nextOccurrenceAt) === null) ended.push(row);
+    else scheduled.push(row);
+  }
+  scheduled.sort((a, b) => Math.max(a.startAt, a.nextOccurrenceAt) - Math.max(b.startAt, b.nextOccurrenceAt));
+  return { scheduled, paused, ended };
+}
+
+// formatDate uses local time. Preserve the calendar day stored in UTC.
+export function seriesDate(ms: number) {
+  const date = new Date(ms);
+  return formatDate(new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 }
 
 function SeriesRow({
@@ -84,35 +89,54 @@ function SeriesRow({
   busy: boolean;
 }) {
   const isPaused = series.pausedAt !== null;
+  const next = isPaused ? null : nextAlarmAt(series, series.nextOccurrenceAt);
   return (
-    <Card className="row-in">
-      <div className="flex items-center justify-between gap-2.5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Avatar name={payerName} />
-          <div className="min-w-0">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate text-[15px] font-medium">{series.description}</span>
-              {isPaused && <Badge>{t("recurring.paused")}</Badge>}
-            </div>
-            <CadenceRow series={series} />
+    <Card as="li" className="row-in">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 flex-1 basis-32">
+          <h3 className="text-[15px] font-semibold [overflow-wrap:anywhere]">{series.description}</h3>
+          <div className="text-[13px]" style={{ color: "var(--ink-2)" }}>
+            {t("recurring.every")} {series.intervalCount} {unitLabel(series.intervalUnit, series.intervalCount)}
           </div>
         </div>
-        <Amount paise={series.total} label={t("expense.total")} tone="neutral" />
+        <Amount stack paise={series.total} label={t("expense.total")} tone="neutral" className="items-end" />
       </div>
-      <div className="mt-2.5 flex justify-end gap-1.5">
-        <Button size="sm" variant="ghost" disabled={busy} onClick={onEdit}>
-          {t("action.edit")}
-        </Button>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={onToggle}>
-          {t(isPaused ? "recurring.resume" : "recurring.pause")}
-        </Button>
+      <div className="mt-2 flex items-center gap-2 text-[13px] [overflow-wrap:anywhere]">
+        <Avatar name={payerName} />
+        <span style={{ color: "var(--ink-2)" }}>
+          {t("expense.paidBy")} <strong>{payerName}</strong>
+        </span>
       </div>
-      {/* Destructive: on its own line under a hairline, so it is never the next tap by accident. */}
-      <div className="mt-2.5 flex justify-end border-t pt-2.5" style={{ borderColor: "var(--line)" }}>
-        <Button size="sm" variant="danger" disabled={busy} onClick={onDelete}>
-          {t("recurring.delete")}
-        </Button>
-      </div>
+      <details className="mt-2 border-t" style={{ borderColor: "var(--line)" }}>
+        <summary
+          className={`flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-sm text-[13px] font-medium ${focusRing}`}
+        >
+          <span style={{ color: next === null ? "var(--ink-2)" : "var(--moss)" }}>
+            {next === null ? (
+              t(isPaused ? "recurring.paused" : "recurring.ended")
+            ) : (
+              <time dateTime={epochToDateInput(next)}>{t("recurring.nextOn", { date: seriesDate(next) })}</time>
+            )}
+          </span>
+          <span className="underline underline-offset-4">
+            {t("recurring.manage")}
+            <span className="sr-only"> {series.description}</span>
+          </span>
+        </summary>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="ghost" disabled={busy} onClick={onEdit}>
+            {t("action.edit")}
+          </Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={onToggle}>
+            {t(isPaused ? "recurring.resume" : "recurring.pause")}
+          </Button>
+        </div>
+        <div className="mt-2 flex justify-end border-t pt-2" style={{ borderColor: "var(--line)" }}>
+          <Button size="sm" variant="danger" disabled={busy} onClick={onDelete}>
+            {t("recurring.delete")}
+          </Button>
+        </div>
+      </details>
     </Card>
   );
 }
@@ -362,15 +386,9 @@ export default function RecurringTab() {
   const header = (
     <>
       <PageHeader title={t("recurring.title")} subtitle={t("recurring.intro")} back={`/ledgers/${ledgerId}`} />
-      <SectionHeading
-        action={
-          <Button size="sm" onClick={openCreate}>
-            {t("recurring.add")}
-          </Button>
-        }
-      >
-        {t("recurring.seriesTitle")}
-      </SectionHeading>
+      <Button block onClick={openCreate}>
+        {t("recurring.add")}
+      </Button>
     </>
   );
 
@@ -404,6 +422,7 @@ export default function RecurringTab() {
     );
 
   // Looked up from the live list: a series deleted elsewhere closes the dialog.
+  const { scheduled, paused, ended } = groupSeries(series.data);
   const deleting = series.data.find((s) => s.id === deletingId) ?? null;
 
   const byId = new Map(members.data.map((m) => [m.id, m]));
@@ -421,19 +440,35 @@ export default function RecurringTab() {
       {series.data.length === 0 ? (
         <EmptyState title={t("recurring.none")} body={t("recurring.noneBody")} />
       ) : (
-        <div className="flex flex-col gap-2">
-          {series.data.map((s) => (
-            <SeriesRow
-              key={s.id}
-              series={s}
-              payerName={payerName(s)}
-              busy={action.isPending}
-              onEdit={() => openEdit(s)}
-              onToggle={() => action.mutate({ id: s.id, action: "pause" })}
-              onDelete={() => setDeletingId(s.id)}
-            />
-          ))}
-        </div>
+        (
+          [
+            [t("recurring.scheduled"), scheduled],
+            [t("recurring.paused"), paused],
+            [t("recurring.ended"), ended],
+          ] as const
+        ).map(
+          ([title, rows]) =>
+            rows.length > 0 && (
+              <section key={title}>
+                <SectionHeading>
+                  {title} ({rows.length})
+                </SectionHeading>
+                <ul className="flex flex-col gap-2">
+                  {rows.map((s) => (
+                    <SeriesRow
+                      key={s.id}
+                      series={s}
+                      payerName={payerName(s)}
+                      busy={action.isPending}
+                      onEdit={() => openEdit(s)}
+                      onToggle={() => action.mutate({ id: s.id, action: "pause" })}
+                      onDelete={() => setDeletingId(s.id)}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ),
+        )
       )}
 
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen} title={editing ? t("action.edit") : t("recurring.add")}>

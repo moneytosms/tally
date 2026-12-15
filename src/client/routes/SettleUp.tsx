@@ -11,12 +11,13 @@
 // Order: summary, who pays whom (the action), the graph, net positions (collapsed),
 // settlements recorded, export. Each figure appears once, except the graph, which
 // is a second view of the same transfers.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useParams } from "react-router";
 import {
   Amount,
   Avatar,
   Button,
+  buttonClass,
   Card,
   ConfirmDialog,
   EmptyState,
@@ -51,6 +52,7 @@ import {
   useOnline,
 } from "~/client/lib/queries";
 import { ApiError } from "~/client/lib/api";
+import { groupTransfers } from "./settlementState";
 import { t } from "~/client/i18n";
 
 export type SettleMethod = "upi" | "manual" | "forgiven";
@@ -74,6 +76,59 @@ export function upiLink(input: { vpa: string; name: string; paise: number; note?
   ];
   if (input.note) q.push(`tn=${encodeURIComponent(input.note)}`);
   return `upi://pay?${q.join("&")}`;
+}
+
+type PaymentMethod = Exclude<SettleMethod, "forgiven">;
+
+/** A link is a hand-off only. Neither visiting it nor coming back records a payment. */
+export function PaymentChoice({
+  method,
+  onChange,
+  vpa,
+  name,
+  paise,
+  disabled,
+}: {
+  method: PaymentMethod;
+  onChange: (m: PaymentMethod) => void;
+  vpa: string | null;
+  name: string;
+  paise: number | null;
+  disabled: boolean;
+}) {
+  return (
+    <fieldset disabled={disabled} className="mb-4 min-w-0 border-b border-[var(--line)] pb-4">
+      <legend className="text-[14px] font-medium">{t("settle.methodLabel")}</legend>
+      <div className="flex flex-wrap gap-x-5">
+        {(["upi", "manual"] as const).map((m) => (
+          <label key={m} className="flex min-h-11 cursor-pointer items-center gap-2 text-[15px]">
+            <input
+              type="radio"
+              name="settle-method"
+              className={`size-4 accent-[var(--moss)] ${focusRing}`}
+              checked={method === m}
+              onChange={() => onChange(m)}
+            />
+            {t(`settle.method.${m}`)}
+          </label>
+        ))}
+      </div>
+      {method === "upi" && !vpa && (
+        <p className="text-[14px] text-[var(--ink-2)]">{t("settle.receipt.upiUnavailable")}</p>
+      )}
+      {method === "upi" && vpa && !disabled && paise !== null && (
+        <>
+          <a
+            href={upiLink({ vpa, name, paise, note: t("app.name") })}
+            className={buttonClass({ variant: "ghost", block: true })}
+          >
+            {t("settle.openUpi")}
+          </a>
+          <p className="mt-2 text-[14px] text-[var(--ink-2)]">{t("settle.receipt.handoff")}</p>
+        </>
+      )}
+    </fieldset>
+  );
 }
 
 /** The viewer's own position first, then everyone else by name. */
@@ -241,12 +296,15 @@ export default function SettleUp() {
   const ledger = useLedger(ledgerId);
   const [activeKey, setActiveKey] = useState<TransferKey | null>(null);
   const [amountRaw, setAmountRaw] = useState("");
-  const [method, setMethod] = useState<SettleMethod>("manual");
+  const [method, setMethod] = useState<PaymentMethod>("manual");
   const [note, setNote] = useState("");
   const [failure, setFailure] = useState("");
   const [confirmWriteOff, setConfirmWriteOff] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const online = useOnline();
+  const [mapOpen, setMapOpen] = useState(false);
+  const submitting = useRef(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [view, setView] = useState<"plan" | "direct">("plan");
   const [selection, setSelection] = useState<Selection | null>(null);
   // Transfer-plan "why?" disclosures that are open. The selected-arrow panel
@@ -266,7 +324,7 @@ export default function SettleUp() {
     setAmountRaw(raw);
     setFailure("");
   };
-  const changeMethod = (m: SettleMethod) => {
+  const changeMethod = (m: PaymentMethod) => {
     setMethod(m);
     setFailure("");
   };
@@ -279,6 +337,8 @@ export default function SettleUp() {
     });
 
   const open = (tr: Transfer) => {
+    setConfirmWriteOff(false);
+    setUnconfirmed(false);
     setActiveKey({ fromMemberId: tr.fromMemberId, toMemberId: tr.toMemberId });
     setAmountRaw(paiseToRupeeString(tr.amount));
     setMethod(vpaOf(tr.toMemberId) ? "upi" : "manual");
@@ -286,6 +346,7 @@ export default function SettleUp() {
     setFailure("");
   };
 
+  if (!online) return <EmptyState title={t("offline.title")} body={t("offline.body")} />;
   if (balances.isPending) return <ScreenSkeleton />;
   if (balances.isError)
     return (
@@ -307,11 +368,12 @@ export default function SettleUp() {
   const idle = roster.filter((m) => !positions.some((p) => p.memberId === m.id));
   const sum = netSum(positions);
   const archived = Boolean(ledger.data?.archivedAt);
+  const unavailable = archived || !ledger.data || ledger.isError || balances.fetchStatus !== "idle" || create.isPending;
 
   const active = activeTransfer(transfers, activeKey);
   // Settled elsewhere: forget the key, so the same pair later doesn't reopen this sheet.
   if (activeKey && !active) setActiveKey(null);
-  const payeeVpa = active ? vpaOf(active.toMemberId) : null;
+  const payeeVpa = active && !friends.isError && !members.isError ? vpaOf(active.toMemberId) : null;
   // How it was paid is a record, so UPI is always selectable. Only the
   // "Open UPI app" shortcut needs the payee's VPA.
   const shown = method;
@@ -319,9 +381,8 @@ export default function SettleUp() {
   const paise = parsed && "paise" in parsed ? parsed.paise : null;
   const sheetTitle = active ? t("settle.pays", { from: name(active.fromMemberId), to: name(active.toMemberId) }) : "";
 
-  const transferList = sortTransfers(transfers, myMemberId);
-  // The one primary action on the screen: the viewer's first outgoing transfer.
-  const primaryTransfer = transferList.find((tr) => tr.fromMemberId === myMemberId);
+  if (confirmWriteOff && (!active || paise === null || archived)) setConfirmWriteOff(false);
+  const groups = groupTransfers(transfers, myMemberId);
 
   const named = sortPositions(
     positions.map((p) => ({ ...p, name: name(p.memberId) })),
@@ -342,29 +403,34 @@ export default function SettleUp() {
     view === "plan" && edgeSel && !fullyExplained(trailOf, edgeSel.amount) ? reroutedReason(edgeSel, pairs) : null;
   const showRerouted = rerouted !== null && rerouted.payerOwes.length + rerouted.payeeOwed.length > 0;
 
-  async function record() {
-    if (!active || paise === null) return;
+  async function record(paymentMethod: SettleMethod) {
+    if (!active || paise === null || submitting.current || unavailable || unconfirmed) return;
+    submitting.current = true;
     setFailure("");
     try {
       await create.mutateAsync({
         fromMemberId: active.fromMemberId,
         toMemberId: active.toMemberId,
         amount: paise,
-        method: shown,
+        method: paymentMethod,
         note: note.trim() || null,
       });
       setActiveKey(null);
       pushToast(t("settle.recorded"), "success");
     } catch (err) {
-      setFailure(err instanceof ApiError && err.code === "offline" ? t("offline.body") : t("settle.failed"));
+      if (err instanceof ApiError && err.code === "offline") setFailure(t("offline.body"));
+      else if (err instanceof ApiError && err.status >= 400 && err.status < 500) setFailure(t("settle.failed"));
+      else {
+        // A lost response is not proof the write failed. Require review of
+        // the refreshed transfer plan before another submission.
+        setUnconfirmed(true);
+        pushToast(t("settle.receipt.uncertain"), "error");
+        await balances.refetch();
+      }
+    } finally {
+      submitting.current = false;
     }
   }
-
-  // Writing off is final, so it is confirmed first. UPI and manual record directly.
-  const onRecord = () => {
-    if (shown === "forgiven") setConfirmWriteOff(true);
-    else void record();
-  };
 
   return (
     <>
@@ -374,144 +440,187 @@ export default function SettleUp() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <Amount paise={totals.spent} label={t("settle.totalSpent")} tone="neutral" />
-        <span className="text-[13px] text-[var(--ink-3)]">
-          {t("settle.expenseCount", { count: totals.expenseCount })}
-        </span>
-      </div>
       {transfers.length === 0 && (
         <div className="mt-2">
           <EmptyState title={t("settle.allSettled")} body={t("settle.allSettledBody")} />
         </div>
       )}
 
-      {transfers.length > 0 && (
-        <section>
-          <SectionHeading>{t("settle.whoHeading")}</SectionHeading>
-          <p className="mb-2 text-[13px] text-[var(--ink-3)]">{t("settle.whoExplain")}</p>
-          <ul className="flex flex-col gap-2">
-            {transferList.map((tr) => {
+      {groups.map((group) => (
+        <section key={group.heading}>
+          <SectionHeading>{t(group.heading)}</SectionHeading>
+          <ul className="divide-y divide-[var(--line)] border-y border-[var(--line-2)]">
+            {group.rows.map((tr) => {
               const mine = tr.fromMemberId === myMemberId;
-              const owedToMe = tr.toMemberId === myMemberId;
-              const primary = tr === primaryTransfer;
+              const incoming = tr.toMemberId === myMemberId;
               const key = pairKey(tr);
+              const indirect = !fullyExplained(tr.trail ?? [], tr.amount);
+              const context = indirect && openTrails.has(key) ? reroutedReason(tr, pairs) : null;
+              const from = name(tr.fromMemberId),
+                to = name(tr.toMemberId);
+              const direction = mine
+                ? t("settle.receipt.youPay", { name: to })
+                : incoming
+                  ? t("settle.receipt.paysYou", { name: from })
+                  : t("settle.pays", { from, to });
               return (
-                <Card as="li" key={key}>
-                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5">
-                    <div className="min-w-[12rem] flex-1">
-                      <div className="text-[15px] font-medium">
-                        {t("settle.pays", { from: name(tr.fromMemberId), to: name(tr.toMemberId) })}
-                      </div>
-                      <Amount paise={tr.amount} label={t("settle.amount")} tone="neutral" className="mt-1" />
+                <li key={key} className="py-4 [overflow-wrap:anywhere]">
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                    <div className="min-w-0 flex-[1_1_12rem]">
+                      <h3 className={mine || incoming ? "text-[19px] font-semibold" : "text-[16px] font-medium"}>
+                        {direction}
+                      </h3>
+                      <Amount
+                        paise={tr.amount}
+                        label={t("settle.suggested")}
+                        tone="neutral"
+                        hero={mine || incoming}
+                        className="mt-1"
+                      />
                     </div>
-                    {!archived &&
-                      (mine ? (
-                        <Button variant={primary ? "primary" : "ghost"} onClick={() => open(tr)}>
-                          {t("settle.startSettle")}
-                        </Button>
-                      ) : (
-                        <Button variant="ghost" onClick={() => open(tr)}>
-                          {t("settle.recordFor", { name: name(tr.fromMemberId) })}
-                        </Button>
-                      ))}
+                    {!archived && (
+                      <Button
+                        variant="ghost"
+                        disabled={unavailable}
+                        onClick={() => open(tr)}
+                        aria-label={
+                          mine ? t("settle.receipt.settleWith", { name: to }) : t("settle.recordFor", { name: from })
+                        }
+                      >
+                        {mine ? t("settle.startSettle") : t("settle.recordFor", { name: from })}
+                      </Button>
+                    )}
                   </div>
-                  {owedToMe && !archived && (
-                    <Nudge ledgerId={ledgerId} toUserId={member(tr.fromMemberId)?.userId ?? null} />
-                  )}
+                  {indirect && <p className="mt-2 text-[14px] text-[var(--ink-2)]">{t("settle.receipt.viaOthers")}</p>}
                   <WhyTrail
-                    fromName={name(tr.fromMemberId)}
-                    toName={name(tr.toMemberId)}
+                    ledgerId={ledgerId}
+                    fromName={from}
+                    toName={to}
                     amount={tr.amount}
                     trail={tr.trail ?? []}
                     open={openTrails.has(key)}
                     onToggle={(isOpen) => setTrailOpen(key, isOpen)}
-                  />
-                </Card>
+                  >
+                    {context && context.payerOwes.length + context.payeeOwed.length > 0 && (
+                      <div className="border-t border-[var(--line)] pt-2">
+                        <h4 className="text-[14px] font-medium">{t("settle.graph.reroutedHeading")}</h4>
+                        {[...context.payerOwes, ...context.payeeOwed].map((p) => (
+                          <Amount
+                            key={pairKey(p)}
+                            paise={p.amount}
+                            label={t("settle.owes", { from: name(p.fromMemberId), to: name(p.toMemberId) })}
+                            tone="neutral"
+                            className="w-full justify-between py-1"
+                          />
+                        ))}
+                        <p className="text-[14px] text-[var(--ink-2)]">{t("settle.graph.rerouted", { from, to })}</p>
+                      </div>
+                    )}
+                  </WhyTrail>
+                  {incoming && !archived && (
+                    <Nudge ledgerId={ledgerId} toUserId={member(tr.fromMemberId)?.userId ?? null} />
+                  )}
+                </li>
               );
             })}
           </ul>
         </section>
-      )}
+      ))}
 
-      <section>
-        <SectionHeading>{t("settle.graph.heading")}</SectionHeading>
-        <p className="mb-3 text-[13px] text-[var(--ink-3)]">{t("settle.graph.explain")}</p>
-        {!online ? (
-          <p className="text-[13px] text-[var(--ink-3)]">{t("offline.body")}</p>
-        ) : (
+      <section className="mt-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <Amount paise={totals.spent} label={t("settle.totalSpent")} tone="neutral" />
+          <span className="text-[13px] text-[var(--ink-3)]">
+            {t("settle.expenseCount", { count: totals.expenseCount })}
+          </span>
+        </div>
+
+        <Button className="my-3" size="sm" variant="ghost" aria-expanded={mapOpen} onClick={() => setMapOpen(!mapOpen)}>
+          {t(mapOpen ? "settle.receipt.hideMap" : "settle.receipt.map")}
+        </Button>
+        {mapOpen && (
           <>
-            <Segmented label={t("settle.graph.heading")} options={viewOptions} value={view} onChange={setView} />
+            <p className="mb-3 text-[13px] text-[var(--ink-3)]">{t("settle.graph.explain")}</p>
+            {!online ? (
+              <p className="text-[13px] text-[var(--ink-3)]">{t("offline.body")}</p>
+            ) : (
+              <>
+                <Segmented label={t("settle.graph.heading")} options={viewOptions} value={view} onChange={setView} />
 
-            {named.length > 0 && (
-              <div className="mt-3">
-                <SettleGraph
-                  positions={named.map((p) => ({ memberId: p.memberId, name: p.name, net: p.net }))}
-                  edges={edges}
-                  selected={selection}
-                  onSelect={setSelection}
-                  label={t("settle.graph.label")}
-                />
-              </div>
-            )}
-
-            {edgeSel && (
-              <Card className="mt-3">
-                <div className="text-[15px] font-medium">
-                  {view === "plan"
-                    ? t("settle.pays", { from: name(edgeSel.fromMemberId), to: name(edgeSel.toMemberId) })
-                    : t("settle.owes", { from: name(edgeSel.fromMemberId), to: name(edgeSel.toMemberId) })}
-                </div>
-                <Amount paise={edgeSel.amount} label={t("settle.amount")} tone="neutral" className="mt-1" />
-                {showRerouted && rerouted && (
-                  <div className="mt-2 border-t pt-2" style={{ borderColor: "var(--line)" }}>
-                    <h3 className="mb-1 text-[13px] font-medium">{t("settle.graph.reroutedHeading")}</h3>
-                    {[...rerouted.payerOwes, ...rerouted.payeeOwed].map((p) => (
-                      <Amount
-                        key={`${p.fromMemberId}-${p.toMemberId}`}
-                        paise={p.amount}
-                        label={t("settle.owes", { from: name(p.fromMemberId), to: name(p.toMemberId) })}
-                        tone="neutral"
-                        className="w-full justify-between"
-                      />
-                    ))}
-                    <p className="mt-1 text-[13px] text-[var(--ink-3)]">
-                      {t("settle.graph.rerouted", { from: name(edgeSel.fromMemberId), to: name(edgeSel.toMemberId) })}
-                    </p>
+                {named.length > 0 && (
+                  <div className="mt-3">
+                    <SettleGraph
+                      positions={named.map((p) => ({ memberId: p.memberId, name: p.name, net: p.net }))}
+                      edges={edges}
+                      selected={selection}
+                      onSelect={setSelection}
+                      label={t("settle.graph.label")}
+                    />
                   </div>
                 )}
-                <div className="mt-2 border-t pt-2" style={{ borderColor: "var(--line)" }}>
-                  {trailShownAbove ? (
-                    <p className="py-2 text-[13px] text-[var(--ink-3)]">{t("settle.graph.trailAbove")}</p>
-                  ) : (
-                    <TrailList
-                      fromName={name(edgeSel.fromMemberId)}
-                      toName={name(edgeSel.toMemberId)}
-                      amount={edgeSel.amount}
-                      trail={trailOf}
-                    />
-                  )}
-                </div>
-              </Card>
-            )}
 
-            {memberSel && (
-              <Card className="mt-3">
-                <p className="text-[14px]">{memberLine(memberSel)}</p>
-                <h3 className="mt-3 mb-1 text-[13px] font-medium">
-                  {t("settle.graph.detailMember", { name: memberSel.name })}
-                </h3>
-                <MemberExpenses
-                  key={memberSel.memberId}
-                  ledgerId={ledgerId}
-                  memberId={memberSel.memberId}
-                  name={memberSel.name}
-                />
-              </Card>
+                {edgeSel && (
+                  <Card className="mt-3">
+                    <div className="text-[15px] font-medium">
+                      {view === "plan"
+                        ? t("settle.pays", { from: name(edgeSel.fromMemberId), to: name(edgeSel.toMemberId) })
+                        : t("settle.owes", { from: name(edgeSel.fromMemberId), to: name(edgeSel.toMemberId) })}
+                    </div>
+                    <Amount paise={edgeSel.amount} label={t("settle.amount")} tone="neutral" className="mt-1" />
+                    {showRerouted && rerouted && (
+                      <div className="mt-2 border-t pt-2" style={{ borderColor: "var(--line)" }}>
+                        <h3 className="mb-1 text-[13px] font-medium">{t("settle.graph.reroutedHeading")}</h3>
+                        {[...rerouted.payerOwes, ...rerouted.payeeOwed].map((p) => (
+                          <Amount
+                            key={`${p.fromMemberId}-${p.toMemberId}`}
+                            paise={p.amount}
+                            label={t("settle.owes", { from: name(p.fromMemberId), to: name(p.toMemberId) })}
+                            tone="neutral"
+                            className="w-full justify-between"
+                          />
+                        ))}
+                        <p className="mt-1 text-[13px] text-[var(--ink-3)]">
+                          {t("settle.graph.rerouted", {
+                            from: name(edgeSel.fromMemberId),
+                            to: name(edgeSel.toMemberId),
+                          })}
+                        </p>
+                      </div>
+                    )}
+                    <div className="mt-2 border-t pt-2" style={{ borderColor: "var(--line)" }}>
+                      {trailShownAbove ? (
+                        <p className="py-2 text-[13px] text-[var(--ink-3)]">{t("settle.graph.trailAbove")}</p>
+                      ) : (
+                        <TrailList
+                          ledgerId={ledgerId}
+                          fromName={name(edgeSel.fromMemberId)}
+                          toName={name(edgeSel.toMemberId)}
+                          amount={edgeSel.amount}
+                          trail={trailOf}
+                        />
+                      )}
+                    </div>
+                  </Card>
+                )}
+
+                {memberSel && (
+                  <Card className="mt-3">
+                    <p className="text-[14px]">{memberLine(memberSel)}</p>
+                    <h3 className="mt-3 mb-1 text-[13px] font-medium">
+                      {t("settle.graph.detailMember", { name: memberSel.name })}
+                    </h3>
+                    <MemberExpenses
+                      key={memberSel.memberId}
+                      ledgerId={ledgerId}
+                      memberId={memberSel.memberId}
+                      name={memberSel.name}
+                    />
+                  </Card>
+                )}
+              </>
             )}
           </>
         )}
-
         {pairs.length > 0 && (
           <details className="mt-3">
             <summary className={disclosureSummaryClass} style={{ borderColor: "var(--line-2)", color: "var(--ink)" }}>
@@ -619,7 +728,11 @@ export default function SettleUp() {
                 ? t("settle.recordMetaNote", { date, method, note: s.note })
                 : t("settle.recordMeta", { date, method });
               return (
-                <Card as="li" key={s.id} className="flex items-center justify-between gap-3">
+                <Card
+                  as="li"
+                  key={s.id}
+                  className="flex flex-wrap items-center justify-between gap-3 [overflow-wrap:anywhere]"
+                >
                   <div className="min-w-0">
                     <div className="text-[15px]">
                       {s.method === "forgiven"
@@ -650,85 +763,87 @@ export default function SettleUp() {
 
       <ExportSheet ledgerId={ledgerId} open={exportOpen} onClose={() => setExportOpen(false)} />
 
-      <Sheet open={active !== null} onOpenChange={(o) => !o && setActiveKey(null)} title={sheetTitle}>
+      <Sheet
+        open={active !== null}
+        onOpenChange={(o) => !o && !submitting.current && !confirmWriteOff && setActiveKey(null)}
+        title={sheetTitle}
+      >
         {active && (
           <>
-            <Field label={t("settle.amount")} error={parsed && "error" in parsed ? parsed.error : undefined}>
-              <Rupees value={amountRaw} onChange={changeAmount} />
-              <span className="mt-1.5 block text-[13px] text-[var(--ink-3)]">{t("settle.partialHint")}</span>
-            </Field>
+            <fieldset disabled={create.isPending || unconfirmed} className="min-w-0">
+              <Field label={t("settle.amount")} error={parsed && "error" in parsed ? parsed.error : undefined}>
+                <Rupees value={amountRaw} onChange={changeAmount} />
+                <span className="mt-1.5 block text-[13px] text-[var(--ink-3)]">{t("settle.partialHint")}</span>
+              </Field>
 
-            <div className="mb-3 flex items-center gap-4">
-              {paise !== active.amount && <Amount paise={active.amount} label={t("settle.suggested")} tone="neutral" />}
-              {paise !== null && paise < active.amount && (
-                <Amount paise={active.amount - paise} label={t("settle.remaining")} tone="neutral" />
-              )}
-            </div>
+              <div className="mb-3 flex flex-wrap items-center gap-4">
+                {paise !== active.amount && (
+                  <Amount paise={active.amount} label={t("settle.suggested")} tone="neutral" />
+                )}
+                {paise !== null && paise < active.amount && (
+                  <Amount paise={active.amount - paise} label={t("settle.remaining")} tone="neutral" />
+                )}
+              </div>
 
-            <fieldset className="mb-3">
-              <legend className="mb-1.5 block text-[13px] tracking-[0.13em] text-[var(--ink-3)] uppercase">
-                {t("settle.methodLabel")}
-              </legend>
-              {(["upi", "manual", "forgiven"] as const).map((m) => (
-                <label key={m} className="flex min-h-11 items-center gap-2.5 text-[14px]">
-                  <input
-                    type="radio"
-                    name="settle-method"
-                    className={focusRing}
-                    checked={shown === m}
-                    onChange={() => changeMethod(m)}
-                  />
-                  <span>{t(`settle.method.${m}`)}</span>
-                </label>
-              ))}
-              {shown === "upi" && !payeeVpa && (
-                <p className="text-[13px] text-[var(--ink-3)]">
-                  {t("settle.noVpa", { name: name(active.toMemberId) })}
-                </p>
-              )}
-              {shown === "forgiven" && <p className="text-[13px] text-[var(--ink-2)]">{t("settle.forgivenExplain")}</p>}
-            </fieldset>
-
-            {/* Convenience on top of the record, never a substitute for it. */}
-            {shown === "upi" && payeeVpa && paise !== null && (
-              <a
-                href={upiLink({ vpa: payeeVpa, name: name(active.toMemberId), paise, note: t("app.name") })}
-                className={`mb-3 inline-flex min-h-11 items-center rounded-[6px] border px-4 text-[14px] ${focusRing}`}
-                style={{ borderColor: "var(--line-2)", color: "var(--ink)" }}
-              >
-                {t("settle.openUpi")}
-              </a>
-            )}
-
-            <Field label={t("settle.note")}>
-              <Input
-                value={note}
-                onChange={(e) => {
-                  setNote(e.target.value);
-                  setFailure("");
-                }}
+              <PaymentChoice
+                method={shown}
+                onChange={changeMethod}
+                vpa={payeeVpa}
+                name={name(active.toMemberId)}
+                paise={paise}
+                disabled={unavailable || unconfirmed}
               />
-            </Field>
+              <Field label={t("settle.note")}>
+                <Input
+                  value={note}
+                  onChange={(e) => {
+                    setNote(e.target.value);
+                    setFailure("");
+                  }}
+                />
+              </Field>
 
-            <p role="alert" aria-live="assertive" className="mb-2 text-[13px] text-[var(--clay)]">
-              {failure}
-            </p>
+              <p role="alert" aria-live="assertive" className="mb-2 text-[13px] text-[var(--clay)]">
+                {unconfirmed ? t("settle.receipt.uncertain") : failure}
+              </p>
 
-            <Button block disabled={paise === null} isLoading={create.isPending} onClick={onRecord}>
-              {t("settle.record")}
-            </Button>
+              <p className="mb-2 text-[14px] text-[var(--ink-2)]">{t("settle.receipt.recordHint")}</p>
+              <Button
+                block
+                disabled={paise === null || unavailable || unconfirmed}
+                isLoading={create.isPending && !confirmWriteOff}
+                onClick={() => void record(shown)}
+              >
+                {t("settle.receipt.record")}
+              </Button>
+              <details className="mt-3">
+                <summary className={disclosureSummaryClass}>{t("settle.receipt.more")}</summary>
+                <p className="my-2 text-[14px] text-[var(--ink-2)]">{t("settle.forgivenExplain")}</p>
+                <Button
+                  variant="danger"
+                  disabled={paise === null || unavailable || unconfirmed}
+                  onClick={() => setConfirmWriteOff(true)}
+                >
+                  {t("settle.receipt.writeOff")}
+                </Button>
+              </details>
+            </fieldset>
           </>
         )}
       </Sheet>
 
-      {confirmWriteOff && active && (
+      {confirmWriteOff && active && paise !== null && !archived && (
         <ConfirmDialog
           title={t("settle.writeOffTitle")}
-          body={t("settle.writeOffBody")}
+          body={t("settle.receipt.writeConfirm", {
+            amount: formatPaise(paise),
+            from: name(active.fromMemberId),
+            to: name(active.toMemberId),
+          })}
           confirmLabel={t("settle.writeOffConfirm")}
           busy={create.isPending}
-          onCancel={() => setConfirmWriteOff(false)}
-          onConfirm={() => void record().then(() => setConfirmWriteOff(false))}
+          onCancel={() => !submitting.current && setConfirmWriteOff(false)}
+          onConfirm={() => void record("forgiven").then(() => setConfirmWriteOff(false))}
         />
       )}
     </>

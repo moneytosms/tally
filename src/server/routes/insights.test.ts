@@ -60,8 +60,32 @@ describe("GET /insights", () => {
     }); // ₹80.00
 
     const i = await insights();
+    expect(i.totals.expenseCount).toBe(1);
     expect(i.totals.paid).toBe(8_000);
     expect(i.totals.spent).toBe(0); // not a participant, so no share
+  });
+
+  it("counts paid-only expenses even when a refund zeroes out the total", async () => {
+    for (const total of [90_000, -90_000]) {
+      await expense("L1", {
+        total,
+        payerMemberId: "m_ada",
+        participants: [{ memberId: "m_bob" }, { memberId: "m_guest" }],
+      });
+    }
+    expect((await insights()).totals).toEqual({ spent: 0, paid: 0, expenseCount: 2, ledgerCount: 1 });
+  });
+
+  it("deduplicates the payer's own split and reconciles both signed member columns on a refund", async () => {
+    await expense("L1", {
+      total: -9_000,
+      payerMemberId: "m_ada",
+      participants: [{ memberId: "m_ada" }, { memberId: "m_bob" }],
+    });
+    expect((await insights()).totals).toEqual({ spent: -4_500, paid: -9_000, expenseCount: 1, ledgerCount: 1 });
+    const ledger = await ledgerInsights("L1");
+    expect(ledger.byMember.reduce((sum, m) => sum + m.paid, 0)).toBe(-9_000);
+    expect(ledger.byMember.reduce((sum, m) => sum + m.share, 0)).toBe(-9_000);
   });
 
   it("orders byCategory by spent descending and collapses uncategorised", async () => {

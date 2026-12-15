@@ -24,10 +24,12 @@ describe("<ParticipantPicker>", () => {
 
   it("states inclusion in the markup, not only in colour", () => {
     const html = render(["a"]);
-    expect(html).toContain('aria-pressed="true"');
-    expect(html).toContain('aria-pressed="false"');
-    expect(html).toContain(t("expense.exclude", { name: "Asha" }));
-    expect(html).toContain(t("expense.include", { name: "Bo" }));
+    expect(html).toContain(t("expense.selectedCount", { count: 1 }));
+    expect(html.match(/type="checkbox"/g)).toHaveLength(3);
+    expect(html.match(/checked=""/g)).toHaveLength(1);
+    expect(html).toMatch(/Asha<\/span><input[^>]*checked/);
+    expect(html).not.toMatch(/Bo<\/span><input[^>]*checked/);
+    expect(html).not.toContain("truncate");
   });
 
   it("offers the everyone shortcut only when someone is left out", () => {

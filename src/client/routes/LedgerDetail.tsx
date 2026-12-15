@@ -1,14 +1,13 @@
-import { useEffect, useRef, useState } from "react";
-import { useParams, useSearchParams } from "react-router";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { useOutletContext, useParams, useSearchParams } from "react-router";
 import {
   Amount,
   Badge,
   Button,
-  Card,
+  Icon,
   EmptyState,
   Field,
   FilterChip,
-  IconButton,
   Input,
   SearchField,
   Select,
@@ -29,6 +28,7 @@ import {
 } from "~/client/lib/queries";
 import { formatDate } from "~/client/lib/format";
 import { t } from "~/client/i18n";
+import type { LedgerActions } from "./LedgerLayout";
 import { compareExpensesNewest } from "~/shared/expenseOrder";
 
 const memberName = (m: Member | undefined) => m?.nickname ?? t("member.unknown");
@@ -96,47 +96,53 @@ function ExpenseRow({
   payer,
   myMemberId,
   onSelect,
+  byAmount,
 }: {
   expense: Expense;
   payer: Member | undefined;
   myMemberId?: string;
   onSelect: (expense: Expense) => void;
+  byAmount: boolean;
 }) {
   // A Refund is an Expense with a negative total. It must not read as an expense.
   const isRefund = expense.total < 0;
   const myShare = myMemberId ? expense.splits.find((s) => s.memberId === myMemberId) : undefined;
   const who = t(isRefund ? "expense.refundedBy" : "expense.paidByName", { name: memberName(payer) });
+  // When sorting by total, the prominent figure is the one that determined the order.
+  const total = <Amount paise={expense.total} label={t("expense.total")} tone="neutral" className="justify-end" />;
+  const share = myShare && (
+    <Amount paise={myShare.amount} label={t("expense.yourShare")} tone="neutral" className="justify-end" />
+  );
   return (
-    <Card interactive className="row-in mb-2">
-      {/* The button fills the card, padding included, so the whole row is the target. */}
-      <button
-        type="button"
-        onClick={() => onSelect(expense)}
-        className={`-mx-3.5 -my-3 flex w-[calc(100%+1.75rem)] items-center justify-between gap-2.5 rounded-[7px] px-3.5 py-3 text-left ${focusRing}`}
-      >
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-[15px] font-medium">{expense.description}</span>
-            {isRefund && <Badge>{t("expense.refund")}</Badge>}
-          </div>
-          <div className="truncate text-[13px]" style={{ color: "var(--ink-3)" }}>
-            {t("expense.rowMeta", { who, date: formatDate(expense.paidAt) })}
-          </div>
-        </div>
-        <div className="flex flex-none flex-col items-end gap-1">
-          <Amount paise={expense.total} label={t("expense.total")} tone="neutral" />
-          {/* A share is a slice of the total, not a balance. Rendering it as a
-              position made a solo expense claim "you owe" while the ledger header
-              said settled. */}
-          {myShare && <Amount paise={myShare.amount} label={t("expense.yourShare")} tone="neutral" />}
-        </div>
-      </button>
-    </Card>
+    <button
+      type="button"
+      onClick={() => onSelect(expense)}
+      className={`row-in flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-[var(--line)] py-3 text-left transition-colors hover:bg-[var(--paper-2)] active:bg-[var(--paper-sunk)] ${focusRing}`}
+    >
+      <span className="min-w-0 flex-[1_1_7rem]">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="line-clamp-2 text-[16px] leading-snug font-medium [overflow-wrap:anywhere]">
+            {expense.description}
+          </span>
+          {isRefund && <Badge>{t("expense.refund")}</Badge>}
+        </span>
+        <span className="mt-1 block text-[13px] leading-snug text-[var(--ink-3)] [overflow-wrap:anywhere]">
+          {byAmount ? t("expense.rowMeta", { who, date: formatDate(expense.paidAt) }) : who}
+        </span>
+      </span>
+      <span className="ml-auto flex max-w-full flex-col items-end text-right">
+        <span className="flex [&_.tnum]:font-medium">{byAmount || !share ? total : share}</span>
+        {share && (
+          <span className="flex [&_.tnum]:text-[13px] [&_.tnum]:text-[var(--ink-2)]!">{byAmount ? share : total}</span>
+        )}
+      </span>
+    </button>
   );
 }
 
 export function LedgerDetail() {
   const { ledgerId = "" } = useParams();
+  const actions = useOutletContext<LedgerActions | null>();
   const members = useMembers(ledgerId);
   const categories = useCategories();
   const me = useMe();
@@ -161,7 +167,11 @@ export function LedgerDetail() {
     setQInput("");
     update(() => ({ sort: "newest" }));
   };
-  const patch = (p: Partial<ExpenseQuery>) => update((q) => ({ ...q, ...p }));
+  const patch = (p: Partial<ExpenseQuery>) => {
+    // Applying a chip while typing must not let the older debounce overwrite the new filter.
+    clearTimeout(qTimer.current);
+    update((q) => ({ ...q, q: qInput || undefined, ...p }));
+  };
 
   const [sheetOpen, setSheetOpen] = useState(false);
   // Store the id, not the expense: the detail is read from the list each render, so a restore or edit shows.
@@ -189,6 +199,7 @@ export function LedgerDetail() {
 
   const byId = new Map((members.data ?? []).map((m) => [m.id, m]));
   const myMemberId = (members.data ?? []).find((m) => m.userId === me.data?.id)?.id;
+  const byAmount = sort === "amountHigh" || sort === "amountLow";
   const rows = sortExpenses(expenses.data ?? [], sort);
 
   // Search is not a filter: it is shown in the field, not as a chip or in the count.
@@ -200,15 +211,31 @@ export function LedgerDetail() {
 
   const category = (categories.data ?? []).find((c) => c.id === filters.categoryId);
   const member = (members.data ?? []).find((m) => m.id === filters.memberId);
-  const chips: { key: string; label: string; onRemove: () => void }[] = [
-    ...(category ? [{ key: "category", label: category.name, onRemove: () => patch({ categoryId: undefined }) }] : []),
-    ...(member ? [{ key: "member", label: memberName(member), onRemove: () => patch({ memberId: undefined }) }] : []),
+  const chips: { key: string; label: string; reset: Partial<ExpenseQuery> }[] = [
+    ...(filters.categoryId
+      ? [
+          {
+            key: "category",
+            label: category?.name ?? t("search.category"),
+            reset: { categoryId: undefined },
+          },
+        ]
+      : []),
+    ...(filters.memberId
+      ? [
+          {
+            key: "member",
+            label: member ? memberName(member) : t("search.member"),
+            reset: { memberId: undefined },
+          },
+        ]
+      : []),
     ...(filters.from !== undefined
       ? [
           {
             key: "from",
             label: t("search.chipFrom", { date: formatDate(filters.from) }),
-            onRemove: () => patch({ from: undefined }),
+            reset: { from: undefined },
           },
         ]
       : []),
@@ -217,13 +244,11 @@ export function LedgerDetail() {
           {
             key: "to",
             label: t("search.chipTo", { date: formatDate(filters.to) }),
-            onRemove: () => patch({ to: undefined }),
+            reset: { to: undefined },
           },
         ]
       : []),
-    ...(sort !== "newest"
-      ? [{ key: "sort", label: t(`sort.${sort}`), onRemove: () => patch({ sort: "newest" }) }]
-      : []),
+    ...(sort !== "newest" ? [{ key: "sort", label: t(`sort.${sort}`), reset: { sort: "newest" as const } }] : []),
   ];
 
   return (
@@ -239,7 +264,19 @@ export function LedgerDetail() {
                 placeholder={t("search.placeholder")}
               />
             </div>
-            <IconButton icon="filter" label={t("filter.open")} badge={filterCount} onClick={() => setSheetOpen(true)} />
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={
+                filterCount ? `${t("filter.open")}, ${t("badge.count", { count: filterCount })}` : t("filter.open")
+              }
+              aria-haspopup="dialog"
+              onClick={() => setSheetOpen(true)}
+            >
+              <Icon name="filter" size={18} />
+              <span className="hidden min-[360px]:inline">{t("filter.activityOpen")}</span>
+              {filterCount > 0 && <span className="tnum text-[var(--moss-2)]">{filterCount}</span>}
+            </Button>
           </div>
         </div>
       )}
@@ -247,14 +284,25 @@ export function LedgerDetail() {
       {showToolbar && applied && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           {chips.map((c) => (
-            <FilterChip key={c.key} removeLabel={t("filter.remove", { name: c.label })} onRemove={c.onRemove}>
+            <FilterChip key={c.key} removeLabel={t("filter.remove", { name: c.label })} onRemove={() => patch(c.reset)}>
               {c.label}
             </FilterChip>
           ))}
-          <span className="text-[13px]" style={{ color: "var(--ink-3)" }} role="status" aria-live="polite">
-            {t("search.results", { count: rows.length, total: all.data?.length ?? rows.length })}
-            {expenses.isFetching && !expenses.isPending && ` · ${t("search.updating")}`}
-          </span>
+          <div className="flex w-full items-center justify-between gap-2">
+            <span className="text-[13px]" style={{ color: "var(--ink-3)" }} role="status" aria-live="polite">
+              {t("search.results", { count: rows.length, total: all.data?.length ?? rows.length })}
+              {expenses.isFetching && !expenses.isPending && ` · ${t("search.updating")}`}
+            </span>
+            {chips.length + Number(Boolean(filters.q)) > 1 && rows.length > 0 && (
+              <button
+                type="button"
+                onClick={clearAll}
+                className={`min-h-11 text-[14px] font-medium text-[var(--moss-2)] hover:underline ${focusRing}`}
+              >
+                {t("filter.clearAll")}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -285,17 +333,39 @@ export function LedgerDetail() {
             }
           />
         ) : (
-          <EmptyState title={t("empty.expenses")} body={t("empty.expensesBody")} />
+          <EmptyState
+            title={t("empty.expenses")}
+            body={actions?.addExpense ? t("empty.expensesBody") : undefined}
+            action={
+              actions?.addExpense && (
+                <div className="flex flex-wrap justify-center gap-2">
+                  {actions.addPeople && (
+                    <Button variant="ghost" onClick={actions.addPeople}>
+                      {t("ledgerNav.addPeople")}
+                    </Button>
+                  )}
+                  <Button onClick={actions.addExpense}>{t("expense.add")}</Button>
+                </div>
+              )
+            }
+          />
         )
       ) : (
-        rows.map((e) => (
-          <ExpenseRow
-            key={e.id}
-            expense={e}
-            payer={byId.get(e.payerMemberId)}
-            myMemberId={myMemberId}
-            onSelect={(x) => setSelectedId(x.id)}
-          />
+        rows.map((e, index) => (
+          <Fragment key={e.id}>
+            {!byAmount && (index === 0 || toDay(e.paidAt) !== toDay(rows[index - 1]!.paidAt)) && (
+              <h2 className="mt-4 border-b border-[var(--line-2)] pb-1.5 text-[13px] font-semibold text-[var(--ink-2)]">
+                <time dateTime={toDay(e.paidAt)}>{formatDate(e.paidAt)}</time>
+              </h2>
+            )}
+            <ExpenseRow
+              byAmount={byAmount}
+              expense={e}
+              payer={byId.get(e.payerMemberId)}
+              myMemberId={myMemberId}
+              onSelect={(x) => setSelectedId(x.id)}
+            />
+          </Fragment>
         ))
       )}
 

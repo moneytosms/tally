@@ -1,14 +1,15 @@
 // Four tabs: Ledgers, Balances, Insights, You (bottom bar on phones, left rail on wide
-// screens). One add-expense control: the floating + on phones, the rail button on wide
-// screens. Both open the same sheet. See docs/SPEC.md §10.
-import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
+// screens). Expense creation sits in its own layout row on phones and in the rail
+// on wide screens, so neither action overlays the ledger.
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate } from "react-router";
 import { TabBar } from "./components/TabBar";
-import { Fab } from "./components/Fab";
 import { fabVisible } from "./components/fabVisible";
 import { focusRing, Mark, ScreenSkeleton } from "./components/ui";
 import { Sheet } from "./components/ui/Sheet";
+import { Icon } from "./components/ui/Icon";
+import { ConfirmDialog } from "./components/ui/ConfirmDialog";
 import { Button } from "./components/ui/Button";
 import { ToastViewport } from "./components/ui/Toast";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -94,6 +95,8 @@ const screenKey = (p: string) => (EXPENSE_PATH.test(p) ? p : (LEDGER_PATH.exec(p
 function Shell() {
   // The ledger is captured when the sheet opens, so a later Back cannot retarget it.
   const [addOpen, setAddOpen] = useState<{ ledgerId: string | undefined } | null>(null);
+  const [addDirty, setAddDirty] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const me = useMe();
   const ledgers = useLedgers();
   const { pathname } = useLocation();
@@ -101,10 +104,37 @@ function Shell() {
   const routeLedgerId = useMatch("/ledgers/:ledgerId/*")?.params.ledgerId;
   const mainRef = useRef<HTMLElement>(null);
 
-  // Navigating away closes the add sheet. Reset during render, not in an effect.
+  // Browser Back must not silently discard a dirty draft. Its original ledger
+  // stays pinned while asking the user whether to close or keep the editor.
   if (addPath !== pathname) {
     setAddPath(pathname);
+    if (addOpen && addDirty) {
+      setConfirmDiscard(true);
+    } else {
+      setAddOpen(null);
+    }
+  }
+
+  useEffect(() => {
+    if (!addDirty) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [addDirty]);
+
+  function closeAdd() {
+    setAddDirty(false);
+    setConfirmDiscard(false);
     setAddOpen(null);
+  }
+
+  function openAdd() {
+    setAddDirty(false);
+    setConfirmDiscard(false);
+    setAddOpen({ ledgerId: routeLedgerId });
   }
 
   // A new screen starts at its top, not wherever the last one was scrolled to.
@@ -136,21 +166,23 @@ function Shell() {
   const list = ledgers.data ?? [];
   const hasActive = list.some((l) => l.archivedAt === null);
   const archivedHere = Boolean(list.find((l) => l.id === routeLedgerId)?.archivedAt);
-  const showFab = fabVisible(pathname, { hasActive, archivedHere });
+  const showMobileAdd = fabVisible(pathname, { hasActive, archivedHere });
   // The rail button is always there on md+ wherever adding an expense is allowed at all.
   const canAdd = hasActive && !archivedHere && !NO_FAB.test(pathname);
   const addButton = canAdd ? (
-    <Button block onClick={() => setAddOpen({ ledgerId: routeLedgerId })}>
+    <Button block onClick={openAdd}>
       {t("expense.add")}
     </Button>
   ) : null;
 
   return (
-    <div
-      className="paper-ground relative flex h-full flex-col overflow-hidden"
-      // Toasts sit above the FAB when it is shown (read by ToastViewport's bottom offset).
-      style={{ "--fab-clearance": showFab ? "57px" : "0px" } as CSSProperties}
-    >
+    <div className="paper-ground relative flex h-full flex-col overflow-hidden">
+      <a
+        href="#tally-main"
+        className={`no-print sr-only z-50 bg-[var(--paper-2)] p-3 focus:not-sr-only focus:absolute focus:top-2 focus:left-2 ${focusRing}`}
+      >
+        {t("nav.skipToContent")}
+      </a>
       <div className="pad-safe-top relative z-10 flex min-h-0 flex-1 flex-col md:flex-row">
         <TabBar addButton={addButton} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col md:pr-[env(safe-area-inset-right)]">
@@ -158,9 +190,19 @@ function Shell() {
           <OfflineBanner />
           <UpdatePrompt />
           <InstallPrompt />
+          {showMobileAdd && (
+            <div className="no-print flex shrink-0 justify-end border-b border-[var(--line)] px-4 py-1.5 md:hidden">
+              <Button onClick={openAdd}>
+                <Icon name="plus" />
+                {t("expense.add")}
+              </Button>
+            </div>
+          )}
           <main
+            id="tally-main"
+            tabIndex={-1}
             ref={mainRef}
-            className={`min-h-0 flex-1 overflow-auto overscroll-contain px-4 pt-3 md:pb-5 ${showFab ? "pb-[calc(65px+env(safe-area-inset-bottom))]" : "pb-22"}`}
+            className="min-h-0 flex-1 overflow-auto overscroll-contain px-4 pt-3 pb-5"
           >
             <div className="mx-auto w-full max-w-[560px] md:max-w-[720px]">
               {/* Keyed on the screen so a page switch replays the fade rather
@@ -169,23 +211,40 @@ function Shell() {
               <div key={screenKey(pathname)} className="page-in">
                 <ErrorBoundary key={pathname}>
                   <Suspense fallback={<ScreenSkeleton />}>
-                    <Outlet />
+                    <Outlet context={{ addExpense: canAdd ? openAdd : undefined }} />
                   </Suspense>
                 </ErrorBoundary>
               </div>
             </div>
           </main>
         </div>
-        {showFab && <Fab onClick={() => setAddOpen({ ledgerId: routeLedgerId })} />}
         <ToastViewport />
       </div>
-      <Sheet open={addOpen !== null} onOpenChange={(o) => !o && setAddOpen(null)} title={t("expense.newTitle")}>
+      <Sheet
+        open={addOpen !== null}
+        onOpenChange={(open) => {
+          if (open) return;
+          if (addDirty) setConfirmDiscard(true);
+          else closeAdd();
+        }}
+        title={t("expense.newTitle")}
+      >
         {addOpen && (
           <Suspense fallback={<ScreenSkeleton />}>
-            <ExpenseForm ledgerId={addOpen.ledgerId} onDone={() => setAddOpen(null)} />
+            <ExpenseForm ledgerId={addOpen.ledgerId} onDone={closeAdd} onDirtyChange={setAddDirty} />
           </Suspense>
         )}
       </Sheet>
+      {confirmDiscard && (
+        <ConfirmDialog
+          title={t("expense.discardDraftTitle")}
+          body={t("expense.discardDraftBody")}
+          confirmLabel={t("expense.discardDraft")}
+          cancelLabel={t("expense.keepEditing")}
+          onConfirm={closeAdd}
+          onCancel={() => setConfirmDiscard(false)}
+        />
+      )}
     </div>
   );
 }

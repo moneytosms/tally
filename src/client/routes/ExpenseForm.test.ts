@@ -81,6 +81,7 @@ function renderForm() {
 function renderEdit(
   mode: "exact" | "percent",
   splits: Array<{ memberId: string; amount: number; inputValue: number | null }>,
+  total = 40000,
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(qk.ledgers, [ledger]);
@@ -106,7 +107,7 @@ function renderEdit(
                 id: "e1",
                 ledgerId: "L1",
                 description: "Lunch",
-                total: 40000, // ₹400.00
+                total,
                 paidAt: Date.UTC(2026, 0, 1),
                 createdAt: Date.UTC(2026, 0, 1),
                 payerMemberId: "m_ada",
@@ -225,5 +226,31 @@ describe("<ExpenseForm> category chips", () => {
     const html = renderForm();
     expect(html).not.toContain(t("expense.naturalLanguage"));
     expect(html).not.toContain(t("nl.exampleBare"));
+  });
+});
+
+describe("expense composer", () => {
+  it("names the destination even when a ledger is already chosen and keeps Save in flow", () => {
+    const html = renderForm();
+    expect(html).toContain(t("expense.destination", { name: ledger.name }));
+    expect(html).toContain(t("expense.kind"));
+    expect(html).not.toContain("sticky");
+    expect(html.indexOf('type="submit"')).toBeGreaterThan(html.lastIndexOf("</fieldset>"));
+  });
+  it("reopens an exact refund with unsigned keypad values and a signed preview", () => {
+    const html = renderEdit(
+      "exact",
+      [
+        { memberId: "m_ada", amount: -12001, inputValue: -12001 },
+        { memberId: "m_bo", amount: -2000, inputValue: -2000 },
+      ],
+      -14001,
+    );
+    expect(html).toContain('value="140.01"');
+    expect(html).toContain('value="120.01"');
+    expect(html).toContain('value="20.00"');
+    expect(html).toContain("−</span>₹120.01");
+    expect(html).not.toContain(t("expense.error.exactSum"));
+    expect(html).not.toContain('role="status"');
   });
 });

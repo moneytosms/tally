@@ -1,7 +1,9 @@
-// Pure-logic tests for the custom date-range parsing. Component rendering is
-// not exercised anywhere in this repo (no jsdom/RTL setup), so the parsing
-// that decides what bounds get sent to useInsights is kept as a plain
-// function InsightsTab can call, and that function is what's tested.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router";
+import { qk } from "~/client/lib/queries";
+import { InsightsTab } from "./InsightsTab";
 import { describe, expect, it } from "vitest";
 import { parseCustomRange } from "~/client/routes/InsightsTab";
 
@@ -33,4 +35,23 @@ describe("parseCustomRange", () => {
     expect(parseCustomRange("2026-03-15", "")).toBeNull();
     expect(parseCustomRange("", "")).toBeNull();
   });
+});
+
+it.each([90_000, 0, -90_000])("shows payment activity with zero personal share (%i)", (paid) => {
+  const client = new QueryClient();
+  client.setQueryData(qk.insights(null, null), {
+    totals: { paid, spent: 0, expenseCount: paid === 0 ? 2 : 1, ledgerCount: 1 },
+    byCategory: [],
+    byMonth: [],
+    mostSpentWith: [],
+  });
+  const html = renderToStaticMarkup(
+    createElement(QueryClientProvider, { client }, createElement(MemoryRouter, null, createElement(InsightsTab))),
+  );
+  expect(html).toMatch(/your share/i);
+  expect(html).toContain("You paid");
+  expect(html).toContain("You paid for others");
+  if (paid) expect(html).toContain("₹900.00");
+  if (paid < 0) expect(html).toContain("−");
+  expect(html).not.toContain("Most spent with");
 });

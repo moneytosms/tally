@@ -4,11 +4,11 @@ import { useState } from "react";
 import { useParams } from "react-router";
 import {
   Button,
-  Card,
   EmptyState,
   Field,
   FilterChip,
   IconButton,
+  Notice,
   ScreenSkeleton,
   SectionHeading,
   Select,
@@ -86,7 +86,8 @@ export default function ActivityTab() {
   const filtering = filters.member !== undefined || filters.kind !== undefined;
   const patch = (p: Partial<ActivityFilters>) => setFilters((f) => ({ ...f, ...p }));
   const clearAll = () => setFilters({});
-  const opened = (expenses.data ?? []).find((e) => e.id === openId);
+  const expenseById = new Map((expenses.data ?? []).map((expense) => [expense.id, expense]));
+  const opened = openId ? expenseById.get(openId) : undefined;
 
   // Grouped by day, so a busy ledger reads as a timeline rather than a wall.
   const groups: Array<{ day: string; events: ActivityEvent[] }> = [];
@@ -116,6 +117,19 @@ export default function ActivityTab() {
               : t("activity.count", { count: all.length })}
           </span>
           {filterButton}
+        </div>
+      )}
+
+      {expenses.error && all.some((event) => event.expenseId !== null) && (
+        <div className="mb-3">
+          <Notice tone="info">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{t("activity.detailsUnavailable")}</span>
+              <Button size="sm" variant="ghost" onClick={() => void expenses.refetch()}>
+                {t("action.retry")}
+              </Button>
+            </div>
+          </Notice>
         </div>
       )}
 
@@ -158,23 +172,21 @@ export default function ActivityTab() {
         groups.map((g) => (
           <section key={g.day}>
             <SectionHeading as="h3">{g.day}</SectionHeading>
-            <Card>
-              <ul>
-                {g.events.map((e) => {
-                  // A deleted expense has no row to open, so the event stays plain text.
-                  const exists = (expenses.data ?? []).some((x) => x.id === e.expenseId);
-                  return (
-                    // The day is already the heading above this group.
-                    <ActivityRow
-                      key={e.id}
-                      event={e}
-                      showDay={false}
-                      onOpen={exists ? () => setOpenId(e.expenseId) : undefined}
-                    />
-                  );
-                })}
-              </ul>
-            </Card>
+            <ul className="mb-4 divide-y divide-[var(--line)] border-y border-[var(--line)]">
+              {g.events.map((e) => {
+                // A deleted expense has no row to open, so the event stays plain text.
+                const exists = e.expenseId !== null && expenseById.has(e.expenseId);
+                return (
+                  // The day is already the heading above this group.
+                  <ActivityRow
+                    key={e.id}
+                    event={e}
+                    showDay={false}
+                    onOpen={exists ? () => setOpenId(e.expenseId) : undefined}
+                  />
+                );
+              })}
+            </ul>
           </section>
         ))
       )}

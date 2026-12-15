@@ -7,11 +7,12 @@ export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInpu
   return (
     <input
       {...props}
-      className={`min-h-11 w-full rounded-[6px] border px-3 text-[16px] ${focusRing} ${className}`}
+      className={`min-h-11 min-w-0 w-full rounded-[var(--radius)] border px-3 text-[16px] transition-colors disabled:cursor-not-allowed disabled:opacity-60 placeholder:text-[var(--supporting)] ${focusRing} ${className}`}
       style={{
-        background: "var(--paper-sunk)",
-        borderColor: "var(--line-2)",
-        color: "var(--ink)",
+        background: "var(--surface-field)",
+        borderColor:
+          props["aria-invalid"] === true || props["aria-invalid"] === "true" ? "var(--danger)" : "var(--control-edge)",
+        color: "var(--foreground)",
         ...props.style,
       }}
     />
@@ -35,7 +36,7 @@ export function Rupees({
       <span
         aria-hidden="true"
         className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[16px]"
-        style={{ color: "var(--ink-3)" }}
+        style={{ color: "var(--supporting)" }}
       >
         ₹
       </span>
@@ -43,11 +44,10 @@ export function Rupees({
         {...props}
         inputMode="decimal"
         autoComplete="off"
-        aria-describedby={undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={props.placeholder ?? t("money.placeholder")}
-        className={`pl-7 ${props.className ?? ""}`}
+        className={`tnum pl-7 ${props.className ?? ""}`}
       />
     </span>
   );

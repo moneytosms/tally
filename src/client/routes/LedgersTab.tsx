@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 import {
   Amount,
   Button,
-  Card,
+  Icon,
   EmptyState,
   IconButton,
   LedgerMark,
@@ -14,6 +14,7 @@ import {
   focusRing,
 } from "~/client/components/ui";
 import { Sheet } from "~/client/components/ui/Sheet";
+import { expenseHref } from "./LedgerDetail";
 import { sentence } from "~/client/components/ActivityRow";
 import { LedgerForm, type LedgerKind } from "~/client/components/LedgerForm";
 import {
@@ -44,7 +45,7 @@ export const runFor = (endDate: number | null) =>
  *  without both there is nothing to burn against. Integer paise throughout. */
 export function BurnRate({ ledger }: { ledger: LedgerSummary }) {
   if (ledger.budget === null || ledger.endDate === null) return null;
-  const pct = Math.min(100, Math.round((ledger.spent * 100) / ledger.budget));
+  const pct = Math.max(0, Math.min(100, Math.round((ledger.spent * 100) / ledger.budget)));
   const days = daysLeft(ledger.endDate);
   const perDay = days > 0 ? Math.floor(Math.max(0, ledger.budget - ledger.spent) / days) : 0;
   return (
@@ -65,7 +66,7 @@ export function BurnRate({ ledger }: { ledger: LedgerSummary }) {
       </div>
       {/* Two columns, not three: at 430px a third column breaks "a day left"
           across three lines and the row stops reading as numbers. */}
-      <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1.5 whitespace-nowrap">
+      <div className="mt-1.5 flex flex-wrap justify-between gap-x-3 gap-y-1.5">
         <Amount paise={ledger.spent} label={t("ledger.spent")} tone="neutral" />
         <Amount paise={ledger.budget} label={t("ledger.budget")} tone="neutral" />
         {days > 0 && <Amount paise={perDay} label={t("ledger.perDayLeft")} tone="neutral" />}
@@ -76,7 +77,7 @@ export function BurnRate({ ledger }: { ledger: LedgerSummary }) {
 
 /** One ledger as a row: identity, name, who and how recent, and the position.
  *  The star is a sibling of the link, not inside it: nested interactive elements are invalid. */
-function LedgerCard({ ledger }: { ledger: LedgerSummary }) {
+function LedgerRow({ ledger }: { ledger: LedgerSummary }) {
   const togglePin = useTogglePin(ledger.id);
   const archived = ledger.archivedAt !== null;
   const run = runFor(ledger.endDate);
@@ -87,65 +88,73 @@ function LedgerCard({ ledger }: { ledger: LedgerSummary }) {
   });
 
   return (
-    <Card interactive className="row-in relative mb-2">
-      {/* The link stretches into the card's padding so the whole row is the tap target. */}
-      <Link to={`/ledgers/${ledger.id}`} className={`-mx-3.5 -my-3 flex gap-3 rounded-[7px] px-3.5 py-3 ${focusRing}`}>
-        <span className="mt-1 flex-none">
-          <LedgerMark size="md" color={ledger.color} emoji={ledger.emoji} name={ledger.name} />
-        </span>
-        <div className="min-w-0 flex-1">
-          {/* pr-11 keeps the name clear of the star; the star is a 44px row of its own. */}
-          <div className={`flex min-h-11 items-center text-[15px] font-medium ${archived ? "" : "pr-11"}`}>
-            <span className="min-w-0 truncate">{ledger.name}</span>
-          </div>
-          <div className="flex items-center justify-between gap-2.5">
-            <div className="min-w-0 truncate text-[13px]" style={{ color: "var(--ink-3)" }}>
-              {meta}
+    <div className="row-in flex items-center gap-1 border-b border-[var(--line)]">
+      <Link
+        to={`/ledgers/${ledger.id}`}
+        className={`min-w-0 flex-1 rounded-md py-3 pr-1 transition-colors hover:bg-[var(--paper-2)] active:bg-[var(--paper-sunk)] ${focusRing}`}
+      >
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 sm:gap-x-3">
+          <div className="flex min-w-0 flex-[1_1_8rem] items-center gap-2 sm:gap-3">
+            <LedgerMark size="md" color={ledger.color} emoji={ledger.emoji} name={ledger.name} />
+            <div className="min-w-0">
+              <div className="line-clamp-2 text-[16px] leading-snug font-medium [overflow-wrap:anywhere]">
+                {ledger.name}
+              </div>
+              <div className="mt-0.5 text-[13px] leading-snug text-[var(--ink-3)]">{meta}</div>
             </div>
-            <Amount paise={ledger.net} label={t("ledger.yourPosition")} className="shrink-0 whitespace-nowrap" />
           </div>
-          <BurnRate ledger={ledger} />
+          <Amount
+            paise={ledger.net}
+            label={t("ledger.yourPosition")}
+            stack
+            className="ml-auto text-right [&>span]:self-end [&>.tnum]:font-medium"
+          />
         </div>
       </Link>
       {!archived && (
-        <span className="absolute top-3 right-0">
-          <IconButton
-            icon={ledger.pinned ? "starFilled" : "star"}
-            label={t(ledger.pinned ? "ledger.unpin" : "ledger.pin")}
-            pressed={ledger.pinned}
-            onClick={() => togglePin.mutate(!ledger.pinned)}
-          />
-        </span>
+        <IconButton
+          icon={ledger.pinned ? "starFilled" : "star"}
+          label={`${t(ledger.pinned ? "ledger.unpin" : "ledger.pin")}: ${ledger.name}`}
+          pressed={ledger.pinned}
+          disabled={togglePin.isPending}
+          size="sm"
+          onClick={() => togglePin.mutate(!ledger.pinned)}
+        />
       )}
-    </Card>
+    </div>
   );
 }
 
 /** What happened lately, across every ledger. Nothing here is a balance - it is
  *  history, so an empty feed just hides rather than claiming "all settled". Each
- *  row links to its ledger. */
+ *  expense opens in place in its ledger, unless the feed also shows its deletion. */
 function RecentActivity() {
   const { data, isPending, error } = useRecentActivity();
   if (isPending) return <Skeleton className="h-24 w-full" />;
   if (error || (data ?? []).length === 0) return null;
+  const deleted = new Set(data.filter((e) => e.kind === "deleted").map((e) => e.expenseId));
   return (
     <section>
       <SectionHeading>{t("home.recent")}</SectionHeading>
       <ul className="rounded-[7px] border px-3.5" style={{ background: "var(--paper-2)", borderColor: "var(--line)" }}>
         {data.map((e) => (
-          <ActivityItem key={e.id} event={e} />
+          <ActivityItem key={e.id} event={e} deleted={deleted.has(e.expenseId)} />
         ))}
       </ul>
     </section>
   );
 }
 
-function ActivityItem({ event }: { event: ActivityEvent }) {
+function ActivityItem({ event, deleted }: { event: ActivityEvent; deleted: boolean }) {
+  const href =
+    event.ledgerId && event.expenseId && !deleted
+      ? expenseHref(event.ledgerId, event.expenseId)
+      : `/ledgers/${event.ledgerId}`;
   const body = (
     <>
       <span className="min-w-0 flex-1">
-        <span className="block text-[15px]">{sentence(event)}</span>
-        <span className="block text-[13px]" style={{ color: "var(--ink-3)" }}>
+        <span className="block text-[15px] [overflow-wrap:anywhere]">{sentence(event)}</span>
+        <span className="block text-[13px] [overflow-wrap:anywhere]" style={{ color: "var(--ink-3)" }}>
           <time dateTime={new Date(event.at).toISOString()}>{formatRelative(event.at)}</time>
           {event.ledgerName && <> · {event.ledgerName}</>}
         </span>
@@ -155,8 +164,9 @@ function ActivityItem({ event }: { event: ActivityEvent }) {
   return (
     <li className="border-b last:border-b-0" style={{ borderColor: "var(--line)" }}>
       {event.ledgerId ? (
-        <Link to={`/ledgers/${event.ledgerId}`} className={`flex items-start gap-2.5 py-2.5 ${focusRing}`}>
+        <Link to={href} className={`flex items-center gap-2.5 py-3 hover:bg-[var(--paper-sunk)] ${focusRing}`}>
           {body}
+          <Icon name="chevronRight" size={16} />
         </Link>
       ) : (
         <div className="flex items-start gap-2.5 py-2.5">{body}</div>
@@ -168,7 +178,6 @@ function ActivityItem({ event }: { event: ActivityEvent }) {
 export function LedgersTab() {
   const { data, isPending, error, refetch } = useLedgers();
   const me = useMe();
-  const navigate = useNavigate();
   // "choose" shows the three kinds; a kind shows its form. One sheet for both.
   const [sheet, setSheet] = useState<"choose" | LedgerKind | null>(null);
 
@@ -195,14 +204,13 @@ export function LedgersTab() {
   // same situation as owing nothing, and only one of them needs settling.
   const owed = active.reduce((sum, l) => sum + Math.max(0, l.net), 0);
   const owe = active.reduce((sum, l) => sum + Math.min(0, l.net), 0);
-  // The one place a settle-up is the next step. Any ledger where the viewer owes counts.
-  const needsSettle = overall < 0 || active.some((l) => l.net < 0);
   // ADR 0008: a restricted account has no self-service way to create a ledger -
   // it waits on the owner to add it to one, or to promote it.
-  const restricted = me.data?.accountType === "restricted";
-  // The first heading carries the one "New ledger" action.
+  const restricted = me.data?.accountType !== "full";
+  // Never attach creation to the Starred group.
   const newLedger = restricted ? undefined : (
     <Button variant="ghost" size="sm" onClick={() => setSheet("choose")}>
+      <Icon name="plus" size={16} />
       {t("home.newLedger")}
     </Button>
   );
@@ -212,6 +220,7 @@ export function LedgersTab() {
       <PageHeader
         title={t("app.name")}
         railTitle
+        mark
         subtitle={me.data ? t("home.greeting", { name: me.data.displayName }) : undefined}
       />
 
@@ -237,51 +246,57 @@ export function LedgersTab() {
         />
       ) : (
         <>
-          <div
-            className="mb-4 rounded-[7px] border px-3.5 py-4"
-            style={{ background: "var(--paper-2)", borderColor: "var(--line)" }}
-          >
-            <Amount paise={overall} label={t("balances.overall")} hero />
-            <p className="mt-2 text-[13px]" style={{ color: "var(--ink-3)" }}>
-              {t("home.overallCaption")}
-            </p>
-            {/* With one side at zero, that side is just the hero figure again. */}
+          <section className="mt-2 mb-5 border-y border-[var(--line-2)] py-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <div>
+                <Amount paise={overall} label={t("balances.overall")} hero />
+                <p className="mt-1.5 text-[13px] text-[var(--ink-3)]">{t("home.overallCaption")}</p>
+              </div>
+              <Link
+                to="/balances"
+                className={`inline-flex min-h-11 items-center gap-1 rounded-md text-[14px] font-medium text-[var(--moss-2)] underline-offset-4 hover:underline ${focusRing}`}
+              >
+                {t("home.viewBalances")}
+                <Icon name="chevronRight" size={16} />
+              </Link>
+            </div>
             {owed !== 0 && owe !== 0 && (
-              <div className="mt-3 grid grid-cols-2 gap-x-3 border-t pt-2.5" style={{ borderColor: "var(--line)" }}>
-                <Amount paise={owed} label={t("home.owed")} tone="neutral" stack className="whitespace-nowrap" />
+              <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 border-t border-[var(--line)] pt-3">
+                <Amount
+                  paise={owed}
+                  label={t("home.owed")}
+                  tone="neutral"
+                  stack
+                  className="flex-1 [&>.tnum]:font-medium"
+                />
                 <Amount
                   paise={Math.abs(owe)}
                   label={t("home.owe")}
                   tone="neutral"
                   stack
-                  className="whitespace-nowrap"
+                  className="flex-1 [&>.tnum]:font-medium"
                 />
               </div>
             )}
-            {needsSettle && (
-              <Button block className="mt-3" onClick={() => navigate("/balances")}>
-                {t("home.settleUp")}
-              </Button>
-            )}
-          </div>
+          </section>
 
           {/* Starred and the rest get their own headings only when both exist. */}
           {starred.length > 0 && unstarred.length > 0 ? (
             <>
-              <SectionHeading action={newLedger}>{t("home.starred")}</SectionHeading>
+              <SectionHeading>{t("home.starred")}</SectionHeading>
               {starred.map((ledger) => (
-                <LedgerCard key={ledger.id} ledger={ledger} />
+                <LedgerRow key={ledger.id} ledger={ledger} />
               ))}
-              <SectionHeading>{t("home.allLedgers")}</SectionHeading>
+              <SectionHeading action={newLedger}>{t("home.otherLedgers")}</SectionHeading>
               {unstarred.map((ledger) => (
-                <LedgerCard key={ledger.id} ledger={ledger} />
+                <LedgerRow key={ledger.id} ledger={ledger} />
               ))}
             </>
           ) : (
             <>
               <SectionHeading action={newLedger}>{t("tabs.ledgers")}</SectionHeading>
               {active.map((ledger) => (
-                <LedgerCard key={ledger.id} ledger={ledger} />
+                <LedgerRow key={ledger.id} ledger={ledger} />
               ))}
             </>
           )}
@@ -305,7 +320,7 @@ export function LedgersTab() {
           </summary>
           <div className="mt-2">
             {archived.map((ledger) => (
-              <LedgerCard key={ledger.id} ledger={ledger} />
+              <LedgerRow key={ledger.id} ledger={ledger} />
             ))}
           </div>
         </details>

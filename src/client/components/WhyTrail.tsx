@@ -16,6 +16,9 @@
 // is what `explained` distinguishes - a trail that accounts for the whole
 // amount says so by saying nothing, and anything short of it says so out loud
 // rather than implying the list is complete.
+import type { ReactNode } from "react";
+import { Link } from "react-router";
+import { expenseHref } from "~/client/routes/LedgerDetail";
 import { Amount } from "~/client/components/ui";
 import { focusRing } from "~/client/components/ui/focus";
 import type { TrailRow } from "~/client/lib/queries";
@@ -40,30 +43,37 @@ export function fullyExplained(rows: TrailRow[], amount: number): boolean {
 /** The disclosure. Uncontrolled unless `open` is given: then the caller owns it
  *  and hears each change through `onToggle`. */
 export function WhyTrail({
+  ledgerId,
   fromName,
   toName,
   amount,
   trail,
   open,
   onToggle,
+  children,
 }: {
+  ledgerId?: string;
   fromName: string;
   toName: string;
   amount: number;
   trail: TrailRow[];
   open?: boolean;
+  children?: ReactNode;
   onToggle?: (open: boolean) => void;
 }) {
   return (
-    <details className="mt-1" open={open} onToggle={(e) => onToggle?.(e.currentTarget.open)}>
+    <details className="group mt-1" open={open} onToggle={(e) => onToggle?.(e.currentTarget.open)}>
       <summary
-        className={disclosureSummaryClass}
-        style={{ borderColor: "var(--line-2)", color: "var(--ink)" }}
-        aria-label={t("settle.showTrailFor", { from: fromName, to: toName })}
+        className={`inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-[6px] text-[14px] font-medium text-[var(--moss)] hover:underline ${focusRing}`}
+        aria-label={t("settle.receipt.whyFor", { from: fromName, to: toName })}
       >
-        {t("settle.showTrail")}
+        <span aria-hidden="true" className="group-open:rotate-90">
+          ›
+        </span>
+        {t("settle.receipt.why")}
       </summary>
-      <TrailList fromName={fromName} toName={toName} amount={amount} trail={trail} />
+      <TrailList ledgerId={ledgerId} fromName={fromName} toName={toName} amount={amount} trail={trail} />
+      {children}
     </details>
   );
 }
@@ -71,21 +81,23 @@ export function WhyTrail({
 /** The trail rows, always expanded. WhyTrail wraps them in a disclosure; the
  *  printed settle report shows them straight. */
 export function TrailList({
+  ledgerId,
   fromName,
   toName,
   amount,
   trail,
 }: {
+  ledgerId?: string;
   fromName: string;
   toName: string;
   amount: number;
   trail: TrailRow[];
 }) {
   return trail.length === 0 ? (
-    <p className="py-2 text-[13px] text-[var(--ink-3)]">{t("settle.trailSimplified")}</p>
+    <p className="py-2 text-[13px] text-[var(--ink-3)]">{t("settle.receipt.indirect")}</p>
   ) : (
     <>
-      <ul className="mt-1 mb-1">
+      <ul className="border-y border-[var(--line-2)]">
         {trail.map((r) => {
           // The sign already says who paid: a row that adds to what `from`
           // owes came from `to`'s pocket, and vice versa.
@@ -93,12 +105,23 @@ export function TrailList({
           return (
             <li
               key={`${r.kind}-${r.id}`}
-              className="flex items-center justify-between gap-3 border-b py-1.5 last:border-b-0"
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b py-3 last:border-b-0"
               style={{ borderColor: "var(--line)" }}
             >
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px]">
-                  {r.kind === "settlement" ? t("settle.trailSettlement") : r.description}
+              <span className="min-w-0 flex-[1_1_10rem] [overflow-wrap:anywhere]">
+                <span className="block text-[14px] font-medium">
+                  {r.kind === "settlement" ? (
+                    t("settle.trailSettlement")
+                  ) : ledgerId && r.expenseId ? (
+                    <Link
+                      className={`inline-block py-1 underline underline-offset-4 ${focusRing}`}
+                      to={expenseHref(ledgerId, r.expenseId)}
+                    >
+                      {r.description}
+                    </Link>
+                  ) : (
+                    r.description
+                  )}
                 </span>
                 <span className="block text-[13px] text-[var(--ink-3)]">
                   {t("settle.trailMeta", {
@@ -118,6 +141,12 @@ export function TrailList({
           );
         })}
       </ul>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 py-3">
+        <span className="text-[14px] font-medium [overflow-wrap:anywhere]">
+          {t("settle.receipt.directNet", { from: fromName, to: toName })}
+        </span>
+        <Amount paise={-trailNet(trail)} label={t("settle.netPosition")} subject={fromName} />
+      </div>
       {!fullyExplained(trail, amount) && (
         <p className="py-2 text-[13px] text-[var(--ink-3)]">{t("settle.trailSimplified")}</p>
       )}

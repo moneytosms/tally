@@ -1,39 +1,11 @@
-import { Suspense } from "react";
 import { useParams } from "react-router";
 import { Amount, Button, Card, EmptyState, ScreenSkeleton, SectionHeading } from "~/client/components/ui";
-import { CategoryChart, ChartFallback, MemberPieChart, MonthChart, type PieDatum } from "~/client/components/charts";
+import { MonthlyAmounts } from "./MonthlyAmounts";
 import { useLedgerInsights, type LedgerInsights as LedgerInsightsData } from "~/client/lib/queries";
 import { CategoryList } from "~/client/components/CategoryList";
 import { t } from "~/client/i18n";
 
-function MemberPieSection({ title, data }: { title: string; data: PieDatum[] }) {
-  const nonZero = data.filter((d) => d.value > 0);
-  return (
-    <section>
-      <SectionHeading as="h3">{title}</SectionHeading>
-      <Card>
-        {nonZero.length > 1 && (
-          <Suspense fallback={<ChartFallback height={200} />}>
-            <MemberPieChart data={nonZero} />
-          </Suspense>
-        )}
-        <ul className="mt-2">
-          {nonZero.map((d) => (
-            <li key={d.id} className="flex items-center justify-between gap-2.5 py-1">
-              <span className="min-w-0 flex-1 truncate text-[15px]">{d.name}</span>
-              <Amount paise={d.value} label={title} tone="neutral" />
-            </li>
-          ))}
-        </ul>
-      </Card>
-    </section>
-  );
-}
-
 function Body({ data }: { data: LedgerInsightsData }) {
-  const paidData: PieDatum[] = data.byMember.map((m) => ({ id: m.memberId, name: m.nickname, value: m.paid }));
-  const shareData: PieDatum[] = data.byMember.map((m) => ({ id: m.memberId, name: m.nickname, value: m.share }));
-
   return (
     <>
       <Card className="mb-4">
@@ -48,33 +20,42 @@ function Body({ data }: { data: LedgerInsightsData }) {
         <section>
           <SectionHeading>{t("insights.byCategory")}</SectionHeading>
           <Card>
-            {data.byCategory.length > 1 && (
-              <Suspense fallback={<ChartFallback height={Math.max(120, data.byCategory.length * 32)} />}>
-                <CategoryChart data={data.byCategory} />
-              </Suspense>
-            )}
             <CategoryList categories={data.byCategory} itemLabel={t("expense.total")} />
           </Card>
         </section>
       )}
 
-      {data.byMonth.length > 1 && (
-        <section>
-          <SectionHeading>{t("insights.byMonth")}</SectionHeading>
-          <Card>
-            <Suspense fallback={<ChartFallback height={180} />}>
-              <MonthChart data={data.byMonth} />
-            </Suspense>
-          </Card>
-        </section>
-      )}
+      <MonthlyAmounts months={data.byMonth} />
 
       {data.byMember.length > 0 && (
-        <>
+        <section>
           <SectionHeading>{t("insights.byMember")}</SectionHeading>
-          <MemberPieSection title={t("insights.paid")} data={paidData} />
-          <MemberPieSection title={t("insights.share")} data={shareData} />
-        </>
+          <Card>
+            <ul className="divide-y divide-[var(--line)]">
+              {data.byMember.map(({ memberId, nickname, paid, share }) => (
+                <li key={memberId} className="grid grid-cols-2 items-center gap-x-3 gap-y-2 py-3 sm:grid-cols-3">
+                  <span className="col-span-2 text-[15px] font-medium wrap-anywhere sm:col-span-1">
+                    {nickname || t("insights.unnamedMember")}
+                  </span>
+                  <Amount
+                    paise={paid}
+                    label={t("insights.paid")}
+                    tone="neutral"
+                    stack
+                    className="sm:justify-self-end sm:!items-end"
+                  />
+                  <Amount
+                    paise={share}
+                    label={t("insights.share")}
+                    tone="neutral"
+                    stack
+                    className="justify-self-end !items-end"
+                  />
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </section>
       )}
     </>
   );

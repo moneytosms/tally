@@ -1,0 +1,40 @@
+---
+import { ledgerName, money, net, signed, type plan } from "./data";
+
+interface Props {
+  leg: (typeof plan)[number];
+}
+const { leg } = Astro.props;
+const paid = leg.trail.reduce((sum, row) => sum + row.paid, 0);
+const share = leg.trail.reduce((sum, row) => sum + row.share, 0);
+---
+
+<details class="why">
+  <summary>
+    <span class="why__who">{leg.from} owes {leg.to}</span>
+    <span class="amt">{money(leg.amountPaise)}</span>
+    <span class="why__chip">Why?</span>
+  </summary>
+  <div class="trail">
+    <p class="trail__lead">{ledgerName} · {leg.from}'s expenses</p>
+    <table>
+      <thead><tr><th scope="col">Expense</th><th scope="col">Paid</th><th scope="col">Share</th></tr></thead>
+      <tbody>
+        {leg.trail.map((r) => (
+          <tr>
+            <th scope="row">{r.title}</th>
+            <td class="amt">{r.paid ? signed(r.paid) : "none"}</td>
+            <td class="amt">{r.share ? signed(-r.share) : "none"}</td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">Net position</th>
+          <td colspan="2" class="amt"><b class="tag tag--owes">owes</b> {signed(net[leg.from]!)}</td>
+        </tr>
+      </tfoot>
+    </table>
+    <p class="trail__fine">Paid {money(paid)} minus a share of {money(share)} leaves {signed(net[leg.from]!)}.</p>
+  </div>
+</details>

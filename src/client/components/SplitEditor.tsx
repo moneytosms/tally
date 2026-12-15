@@ -7,7 +7,8 @@
 // money input path. ExpenseForm and SettleUp import them (a separate lib file
 // isn't mine to add, and a cycle back through ExpenseForm would be worse).
 import { resolveSplits, type SplitMode } from "~/shared/money";
-import { Amount, Avatar, Card, Field, Input, Segmented } from "~/client/components/ui";
+import { useId } from "react";
+import { Amount, Avatar, Card, Input, Segmented } from "~/client/components/ui";
 import { t } from "~/client/i18n";
 
 export type SplitParticipant = { memberId: string; name: string };
@@ -35,16 +36,24 @@ export function splitValues(
   mode: SplitMode,
   participants: SplitParticipant[],
   raw: Record<string, string>,
+  total = 0,
 ): number[] | undefined {
   if (mode === "equal") return undefined;
   return participants.map((p) => {
     const text = (raw[p.memberId] ?? "").trim();
-    if (mode === "exact") return rupeesToPaise(text) ?? NaN;
+    // The keypad works in magnitudes. Only exact values are money; weights
+    // and percentages stay positive for a refund. Invert, don't take abs:
+    // a previously saved mixed-sign exact split must round-trip unchanged.
+    if (mode === "exact") {
+      const value = rupeesToPaise(text) ?? NaN;
+      return total < 0 ? -value : value;
+    }
     return /^\d+$/.test(text) ? Number(text) : NaN;
   });
 }
 
 const errorKeys: Array<[RegExp, string]> = [
+  [/exact split cannot be zero/, "expense.zeroExact"],
   [/exact splits/, "expense.error.exactSum"],
   [/percents must sum/, "expense.error.percentSum"],
   [/value per participant|integers/, "expense.error.numbers"],
@@ -73,11 +82,12 @@ export function preview(input: PreviewInput): { splits: number[] } | { error: st
         mode,
         participantCount: participants.length,
         payerIndex,
-        values: splitValues(mode, participants, raw),
+        values: splitValues(mode, participants, raw, total),
       }),
     };
   } catch (e) {
     const message = e instanceof Error ? e.message : "";
+    if (mode === "exact" && message === "split values must be integers") return { error: t("expense.error.amount") };
     const hit = errorKeys.find(([re]) => re.test(message));
     return { error: t(hit ? hit[1] : "expense.error.split") };
   }
@@ -113,7 +123,7 @@ export function remainingToAllocate(input: PreviewInput): { unit: "paise" | "per
     const value = mode === "exact" ? rupeesToPaise(text) : /^\d+$/.test(text) ? Number(text) : null;
     return sum + (value ?? 0);
   }, 0);
-  const target = mode === "percent" ? 100 : total;
+  const target = mode === "percent" ? 100 : Math.abs(total);
   const amount = target - entered;
   return amount === 0 ? null : { unit: mode === "percent" ? "percent" : "paise", amount };
 }
@@ -137,7 +147,7 @@ const modes: SplitMode[] = ["equal", "exact", "shares", "percent"];
  */
 function PerHead({ each, count }: { each: number; count: number }) {
   return (
-    <Card className="flex items-baseline justify-between gap-3">
+    <Card className="flex flex-wrap items-baseline justify-between gap-3">
       <Amount paise={each} label={t("expense.splitEvenly")} tone="neutral" />
       <span className="flex-none text-[13px]" style={{ color: "var(--ink-3)" }}>
         {t("expense.selectedCount", { count })}
@@ -162,6 +172,7 @@ export function SplitEditor({
   const splits = "splits" in result ? result.splits : undefined;
   // A blank amount is not a split error - the amount field says that itself.
   const error = total !== 0 && "error" in result ? result.error : undefined;
+  const errorId = useId();
   const isRefund = total < 0;
   const unit = t(`expense.value.${mode}`);
   // "Equal" is the mode; "even" is whether it actually came out that way.
@@ -179,21 +190,26 @@ export function SplitEditor({
         </p>
       )}
 
-      {/* Field carries the split-level error so it is announced with the section
-          it belongs to. role=group, not a nested control, so the <label> has
-          nothing to steal focus to. */}
-      <Field label={t("expense.split")} error={error}>
-        {/* One choice of four, so one joined control. */}
+      <fieldset className="mb-3 min-w-0" aria-describedby={error ? errorId : undefined}>
+        <legend className="mb-1.5 text-[13px]" style={{ color: "var(--ink-2)" }}>
+          {t("expense.split")}
+        </legend>
         <Segmented
           label={t("expense.split")}
           options={modes.map((m) => ({ value: m, label: t(`expense.splitMode.${m}`) }))}
           value={mode}
           onChange={(m) => {
+            if (mode === m) return;
             onRawChange(rawForMode(mode, m, raw));
             onModeChange(m);
           }}
         />
-      </Field>
+        {error && (
+          <p role="alert" id={errorId} className="mt-1.5 text-[13px]" style={{ color: "var(--clay)" }}>
+            {error}
+          </p>
+        )}
+      </fieldset>
 
       {/* An even split has nothing to type and nothing to compare, so one line
           says all of it. Everything else - the other modes, and an equal split
@@ -202,31 +218,31 @@ export function SplitEditor({
       {evenSplit ? (
         <PerHead each={splits?.[0] ?? 0} count={participants.length} />
       ) : equalPending ? null : (
-        <ul
-          className="rounded-[7px] border px-3.5 py-1"
-          style={{ background: "var(--paper-2)", borderColor: "var(--line)" }}
-        >
+        <ul className="border-y px-2 py-1" style={{ background: "var(--paper-2)", borderColor: "var(--line)" }}>
           {participants.map((p, i) => (
             <li
               key={p.memberId}
-              className="flex items-center gap-2.5 border-b py-2 last:border-b-0"
+              className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b py-2.5 last:border-b-0"
               style={{ borderColor: "var(--line)" }}
             >
-              <Avatar name={p.name} />
-              <span className="min-w-0 flex-1 truncate text-[15px]">{p.name}</span>
+              <div className="flex min-w-0 basis-full items-center gap-2 md:flex-1">
+                <Avatar name={p.name} />
+                <span className="min-w-0 text-[15px] font-medium [overflow-wrap:anywhere]">{p.name}</span>
+              </div>
               {/* An equal split reaches this list only to SHOW an uneven
                   remainder. There is nothing to type in that mode. */}
               {mode !== "equal" && (
-                <span className="w-[104px] flex-none">
+                <span className="min-w-24 flex-1 basis-24 md:max-w-32">
                   <Input
-                    inputMode="decimal"
+                    inputMode={mode === "exact" ? "decimal" : "numeric"}
+                    aria-describedby={error ? errorId : undefined}
                     value={raw[p.memberId] ?? ""}
                     aria-label={`${p.name} - ${unit}`}
                     onChange={(e) => onRawChange({ ...raw, [p.memberId]: e.target.value })}
                   />
                 </span>
               )}
-              <span className="w-[92px] flex-none text-right">
+              <span className="ml-auto max-w-full text-right">
                 {splits ? (
                   <Amount paise={splits[i] ?? 0} label={t("expense.shareLabel")} tone="neutral" />
                 ) : (
@@ -241,9 +257,9 @@ export function SplitEditor({
       )}
       {/* Only worth saying when there IS a remainder to explain. On an even
           split it is a warning about something that did not happen. */}
-      {!evenSplit && !equalPending && (
+      {!evenSplit && splits && mode !== "exact" && (
         <p className="mt-1.5 text-[13px]" style={{ color: "var(--ink-3)" }}>
-          {t("expense.remainderNote")}
+          {t(payerIndex === -1 ? "expense.remainderFallback" : "expense.remainderNote")}
         </p>
       )}
     </section>

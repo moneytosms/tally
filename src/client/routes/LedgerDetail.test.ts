@@ -1,7 +1,14 @@
 // Sort is client-side over already-fetched expenses. paidAt and total both
 // need dedicated orderings - swapping the comparator sign is an easy mistake.
 import { describe, expect, it } from "vitest";
-import { encodeExpenseParams, expenseHref, parseExpenseParams, sortExpenses } from "./LedgerDetail";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Routes, Route, Outlet } from "react-router";
+import { qk } from "~/client/lib/queries";
+import { t } from "~/client/i18n";
+import { LedgerLayout } from "./LedgerLayout";
+import { LedgerDetail, encodeExpenseParams, expenseHref, parseExpenseParams, sortExpenses } from "./LedgerDetail";
 import type { Expense } from "~/client/lib/queries";
 
 const mk = (id: string, paidAt: number, total: number, createdAt = paidAt): Expense => ({
@@ -110,5 +117,80 @@ describe("opening an expense from a link", () => {
     const params = new URLSearchParams(expenseHref("L1", "e1").split("?")[1]);
     expect(params.get("expense")).toBe("e1");
     expect(encodeExpenseParams(parseExpenseParams(params)).has("expense")).toBe(false);
+  });
+});
+
+function renderRegister(rows: Expense[], search = "", archived = false) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(qk.ledger("L1"), {
+    id: "L1",
+    name: "Trip",
+    memberCount: 2,
+    archivedAt: archived ? 1 : null,
+    net: 0,
+    budget: null,
+    endDate: null,
+  });
+  client.setQueryData(qk.me, { id: "ada", accountType: "full" });
+  client.setQueryData(qk.categories, []);
+  client.setQueryData(qk.members("L1"), [
+    { id: "m_ada", nickname: "Ada", userId: "ada", guestName: null, leftAt: null },
+  ]);
+  client.setQueryData(qk.expenses("L1"), rows);
+  client.setQueryData([...qk.expenses("L1"), "search", {}], rows);
+  return renderToStaticMarkup(
+    h(
+      QueryClientProvider,
+      { client },
+      h(
+        MemoryRouter,
+        { initialEntries: ["/ledgers/L1" + search] },
+        h(
+          Routes,
+          {},
+          h(
+            Route,
+            { element: h(Outlet, { context: { addExpense: () => {} } }) },
+            h(
+              Route,
+              { path: "/ledgers/:ledgerId", element: h(LedgerLayout) },
+              h(Route, { index: true, element: h(LedgerDetail) }),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+describe("ledger register", () => {
+  const morning = new Date("2026-07-01T09:00:00").getTime();
+  const rows = [mk("Breakfast", morning, 100), mk("Lunch", morning + 3600000, 200), mk("Cab", morning + 86400000, 150)];
+  it("groups dates once per local day, keeping amount sorts ungrouped", () => {
+    for (const search of ["", "?sort=oldest"]) {
+      const html = renderRegister(rows, search);
+      expect(html.match(/<time /g)).toHaveLength(2);
+      expect(html).toContain('dateTime="2026-07-01"');
+    }
+    const html = renderRegister(rows, "?sort=amountHigh");
+    expect(html).not.toContain("<time ");
+    expect(html.indexOf("Lunch")).toBeLessThan(html.indexOf("Cab"));
+    expect(html.indexOf("Cab")).toBeLessThan(html.indexOf("Breakfast"));
+    expect(html).toContain(t("filter.remove", { name: t("sort.amountHigh") }));
+  });
+  it("doesn't invent a personal share for a nonparticipant", () => {
+    expect(renderRegister(rows)).not.toContain(t("expense.yourShare"));
+    const refund = { ...mk("Return", morning, -200), splits: [{ memberId: "m_ada", amount: -100 }] };
+    const html = renderRegister([refund]);
+    expect(html).toContain(t("expense.refund"));
+    expect(html).toContain(t("expense.yourShare"));
+  });
+  it("offers first steps only on active empty ledgers", () => {
+    const active = renderRegister([]);
+    const archived = renderRegister([], "", true);
+    for (const label of [t("expense.add"), t("ledgerNav.addPeople")]) {
+      expect(active).toContain(label);
+      expect(archived).not.toContain(label);
+    }
   });
 });

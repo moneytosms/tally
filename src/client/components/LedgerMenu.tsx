@@ -411,7 +411,7 @@ function LeaveLedger({ ledgerId }: { ledgerId: string }) {
  *  left the group outside the app. Same zero-balance guard as self-leave, just
  *  aimed by the owner (SPEC §4): the server, not a client guess, has the last
  *  word on whether the position is actually zero. */
-function MembersPanel({ ledgerId }: { ledgerId: string }) {
+export function MembersPanel({ ledgerId }: { ledgerId: string }) {
   const members = useMembers(ledgerId);
   const balances = useBalances(ledgerId);
   const me = useMe();

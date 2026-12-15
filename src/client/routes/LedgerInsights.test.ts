@@ -1,8 +1,4 @@
-// Regression test for two review findings: member names must render (not
-// blank) when the server resolves a null nickname to a displayName, and the
-// two by-member pie sections must not warn/crash on React's duplicate-key
-// check when two members happen to share the same display name (fixed by
-// keying on memberId instead of name - see PieDatum in charts.tsx).
+// Member rows use stable IDs, never names, and retain both sides of refunds.
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -41,10 +37,10 @@ const insights: LedgerInsightsData = {
   ],
 };
 
-function render() {
+function render(data = insights) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(qk.ledger("L1"), ledger);
-  client.setQueryData(qk.ledgerInsights("L1"), insights);
+  client.setQueryData(qk.ledgerInsights("L1"), data);
 
   return renderToStaticMarkup(
     createElement(
@@ -75,4 +71,24 @@ describe("<LedgerInsights>", () => {
       expect(String(call[0])).not.toContain("same key");
     }
   });
+});
+
+it("shows signed refunds and explicit zero amounts in the same member row", () => {
+  const html = render({
+    ...insights,
+    totals: { spent: -5_000, expenseCount: 1 },
+    byMember: [
+      { memberId: "A", nickname: "Ada", paid: -5_000, share: 0 },
+      { memberId: "B", nickname: "Ben", paid: 0, share: -5_000 },
+    ],
+  });
+  const rows = html.match(/<li[^>]*>.*?<\/li>/g) ?? [];
+  expect(rows).toHaveLength(2);
+  for (const row of rows) {
+    expect(row).toContain("Paid");
+    expect(row).toContain("Share");
+    expect(row).toContain("−");
+    expect(row).toContain("₹50.00");
+    expect(row).toContain("₹0.00");
+  }
 });

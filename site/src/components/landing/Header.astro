@@ -1,7 +1,6 @@
 ---
 import Mark from "./Mark.astro";
 import { cfg } from "../../lib/source";
-import { DEMO_URL } from "./data";
 const base = import.meta.env.BASE_URL.replace(/\/$/, "");
 ---
 
@@ -9,6 +8,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "");
   <div class="wrap top__in">
     <a class="brand" href={`${base}/`} aria-label={`${cfg.name}, home`}><Mark size={26} /><span>{cfg.name}</span></a>
     <nav class="top__nav" aria-label="Primary">
+      <a href="#film">Film</a>
       <a href={`${base}/guide/`}>Guide</a>
       <a href={cfg.repoUrl}>Source</a>
     </nav>
@@ -20,6 +20,5 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "");
       </svg>
     </button>
     <span class="sr-only" role="status" data-theme-status></span>
-    <a class="btn btn--primary btn--sm" href={DEMO_URL}>Try the demo</a>
   </div>
 </header>

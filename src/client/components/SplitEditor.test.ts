@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   SplitEditor,
+  splitValues,
   paiseToRupeeString,
   preview,
   rawForMode,
@@ -92,7 +93,7 @@ describe("preview", () => {
   });
 
   it("treats a blank or unparseable value as an error, never as zero", () => {
-    expect(run("exact", { a: "33.34", b: "", c: "33.33" })).toEqual({ error: t("expense.error.numbers") });
+    expect(run("exact", { a: "33.34", b: "", c: "33.33" })).toEqual({ error: t("expense.error.amount") });
     expect(run("shares", { a: "1", b: "two", c: "1" })).toEqual({ error: t("expense.error.numbers") });
   });
 
@@ -237,5 +238,36 @@ describe("<SplitEditor>", () => {
     expect(html).toContain("<li");
     expect(html).toContain("<input");
     expect(html).toContain(t("expense.sharePending"));
+  });
+});
+
+describe("refund keypad", () => {
+  it("signs exact rupees for preview and the wire, including a mixed-sign legacy split", () => {
+    const raw = { a: "30", b: "80.01", c: "-10" };
+    const total = -10001;
+    const values = splitValues("exact", people, raw, total);
+    expect(values).toEqual([-3000, -8001, 1000]);
+    const input = { ...baseProps, mode: "exact" as const, raw, total };
+    expect(preview(input)).toEqual({ splits: values });
+    expect(remainingToAllocate(input)).toBeNull();
+    expect(remainingToAllocate({ ...input, raw: { a: "30" } })).toEqual({ unit: "paise", amount: 7001 });
+    expect(remainingToAllocate({ ...input, raw: { a: "101" } })).toEqual({ unit: "paise", amount: -99 });
+  });
+  it("leaves ratios unsigned and gives the first participant odd paise when the payer isn't in", () => {
+    for (const mode of ["shares", "percent"] as const) {
+      const raw = { a: "33", b: "33", c: "34" };
+      expect(splitValues(mode, people, raw, -101)).toEqual([33, 33, 34]);
+      expect(preview({ ...baseProps, total: -101, mode, raw, payerIndex: -1 })).toEqual({ splits: [-34, -33, -34] });
+    }
+  });
+  it("groups mode controls without an implicit label and links the inline error", () => {
+    const html = render({ ...baseProps, mode: "exact", raw: { a: "1", b: "2", c: "3" } });
+    expect(html).toContain("<fieldset");
+    expect(html).toContain("<legend");
+    expect(html).not.toContain("<label");
+    const errorId = html.match(/role="alert" id="([^"]+)"/)?.[1];
+    expect(errorId).toBeTruthy();
+    expect(html).toContain(`aria-describedby="${errorId}"`);
+    expect(html).not.toContain("truncate");
   });
 });

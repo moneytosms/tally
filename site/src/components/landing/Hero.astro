@@ -1,6 +1,10 @@
 ---
+import Transfer from "./Transfer.astro";
 import Mark from "./Mark.astro";
-import { DEMO_URL, dateRange, ledgerName, members, money, net, signed, label, total, transfers } from "./data";
+import { DEMO_URL, dateRange, ledgerName, members, money, net, plan, signed, label, total, transfers } from "./data";
+
+const demoTransfer = plan.find((leg) => leg.from === "Sam");
+if (!demoTransfer) throw new Error("Missing transfer for demo member Sam");
 
 // Barcode bars come from the ledger's own digits, so the stub is deterministic.
 const digits = `${total}${members.length}${transfers.length}`.split("").map(Number);
@@ -24,13 +28,14 @@ const barW = x;
         <span>working.</span>
       </h1>
       <p class="hero__lede">
-        tally splits trips, flats and one-to-ones on a shared ledger. Exact to the paisa, so no rounding fights. Every suggested transfer can show why it exists, every edit is recorded and undoable, and the whole thing is yours: self-hosted, free, no ads, no tracking.
+        Split bills with friends, down to the paisa. See how each expense changes what you owe.
       </p>
+      <Transfer leg={demoTransfer} />
       <div class="hero__cta">
         <a class="btn btn--primary btn--lg" href={DEMO_URL}>Try the demo</a>
-        <a class="btn btn--ghost btn--lg" href="#film">Watch the 40-second film</a>
+        <a href="#self-host">Run your own</a>
       </div>
-      <p class="hero__note">No sign-up. Demo data is fictional and starts over when you refresh.</p>
+      <p class="hero__note">Try it as {demoTransfer.from}. No sign-up. Refresh to reset the demo.</p>
     </div>
 
     <article class="ticket" aria-label={`Sample ticket: the ${ledgerName} ledger, from Goa to settled`}>
@@ -52,7 +57,7 @@ const barW = x;
           <div class="stn stn--to">
             <span class="cond">To</span>
             <b class="stn__name stn__name--hi" lang="hi">चुकता</b>
-            <span class="stn__sub"><b class="cond">Settled</b>, net ₹0.00 across {members.length}</span>
+            <span class="stn__sub"><b class="cond">Settled</b> · net ₹0.00</span>
           </div>
         </div>
 

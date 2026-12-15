@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { LedgersTab } from "./LedgersTab";
-import { qk, type Me } from "~/client/lib/queries";
+import { qk, type Me, type LedgerSummary, type ActivityEvent } from "~/client/lib/queries";
 import { t } from "~/client/i18n";
 
 const baseMe: Me = {
@@ -22,11 +22,11 @@ const baseMe: Me = {
   credentials: [],
 };
 
-function renderTab(me: Me) {
+function renderTab(me: Me, ledgers: LedgerSummary[] = [], activity: ActivityEvent[] = []) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(qk.ledgers, []);
+  client.setQueryData(qk.ledgers, ledgers);
   client.setQueryData(qk.me, me);
-  client.setQueryData(qk.recentActivity, []);
+  client.setQueryData(qk.recentActivity, activity);
 
   return renderToStaticMarkup(
     createElement(
@@ -50,5 +50,52 @@ describe("<LedgersTab> ledger-creation affordance", () => {
     expect(html).not.toContain(t("add.trip"));
     expect(html).not.toContain(t("add.group"));
     expect(html).not.toContain(t("add.pair"));
+  });
+});
+
+const ledger: LedgerSummary = {
+  id: "goa",
+  name: "Goa",
+  pinned: true,
+  archivedAt: null,
+  budget: null,
+  endDate: null,
+  spent: 0,
+  lastActivityAt: 1,
+  invitesEnabled: false,
+  memberCount: 2,
+  emoji: null,
+  color: null,
+  net: 50000,
+};
+
+describe("home statement", () => {
+  it("shows both directions when they net to zero and keeps creation outside Starred", () => {
+    const html = renderTab(baseMe, [ledger, { ...ledger, id: "rent", name: "Flat", pinned: false, net: -50000 }]);
+    expect(html).toContain('href="/balances"');
+    expect(html).toContain(t("home.owed"));
+    expect(html).toContain(t("home.owe"));
+    expect(html.match(/href="\/ledgers\/goa"/g)).toHaveLength(1);
+    expect(html.match(/href="\/ledgers\/rent"/g)).toHaveLength(1);
+    expect(html.indexOf(t("home.otherLedgers"))).toBeGreaterThan(html.indexOf(t("home.starred")));
+    expect(html.indexOf(t("home.newLedger"))).toBeGreaterThan(html.indexOf(t("home.otherLedgers")));
+  });
+
+  it("opens an expense directly unless the feed already shows its deletion", () => {
+    const event: ActivityEvent = {
+      id: "e",
+      kind: "added",
+      ledgerId: ledger.id,
+      expenseId: "cab",
+      at: 1,
+      actorName: "Ada",
+      description: "Cab",
+      amount: 200,
+      fromName: null,
+      toName: null,
+    };
+    const href = 'href="/ledgers/goa?expense=cab"';
+    expect(renderTab(baseMe, [ledger], [event])).toContain(href);
+    expect(renderTab(baseMe, [ledger], [{ ...event, id: "d", kind: "deleted" }, event])).not.toContain(href);
   });
 });

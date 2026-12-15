@@ -2,6 +2,8 @@
 // suite), so click behaviour is checked by walking the element tree and calling onClick.
 import { describe, expect, it, vi } from "vitest";
 import { createElement, type ReactElement } from "react";
+import { Button, buttonClass } from "./Button";
+import { Rupees } from "./Input";
 import { renderToStaticMarkup } from "react-dom/server";
 import { IconButton } from "./IconButton";
 import { LedgerMark, ledgerColorVar } from "./LedgerMark";
@@ -93,5 +95,37 @@ describe("<SearchField>", () => {
 
   it("names the input with its visually hidden label", () => {
     expect(render("")).toMatch(/sr-only[^>]*>Search expenses</);
+  });
+});
+
+describe("form controls", () => {
+  it("keeps a rupee amount linked to its caller's hint and validation text", () => {
+    const html = renderToStaticMarkup(
+      createElement(Rupees, {
+        value: "1.00",
+        onChange: () => {},
+        "aria-describedby": "hint limit",
+        "aria-invalid": true,
+      }),
+    );
+    expect(html).toContain('aria-describedby="hint limit"');
+    expect(html).toContain('aria-invalid="true"');
+    expect(html).toContain("var(--danger)");
+    expect(html).toContain('inputMode="decimal"');
+  });
+
+  it("retains the action name and prevents duplicate submits while saving", () => {
+    const html = renderToStaticMarkup(createElement(Button, { isLoading: true, type: "submit" }, "Save"));
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('disabled=""');
+    expect(html).toContain('type="submit"');
+    expect(html).toContain("Save</button>");
+  });
+
+  it("keeps the legacy outlined action and distinct text and danger treatments", () => {
+    expect(buttonClass({ variant: "secondary" })).toEqual(buttonClass({ variant: "ghost" }));
+    expect(buttonClass({ variant: "text" })).toContain("border-transparent");
+    expect(buttonClass({ variant: "danger" })).toContain("var(--danger)");
+    expect(buttonClass()).toContain("var(--on-action)");
   });
 });

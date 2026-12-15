@@ -24,7 +24,7 @@ export function TabBar({ addButton }: { addButton?: ReactNode }) {
   return (
     <nav
       aria-label={t("nav.main")}
-      className="no-print pad-safe-bottom order-last flex shrink-0 border-t select-none md:order-first md:w-[232px] md:flex-col md:border-t-0 md:border-r md:pt-5 md:pr-3 md:pb-4 md:pl-[calc(12px+env(safe-area-inset-left))]"
+      className="no-print pad-safe-bottom order-last flex shrink-0 border-t select-none md:order-first md:w-[216px] md:flex-col md:border-t-0 md:border-r md:pt-5 md:pr-3 md:pb-4 md:pl-[calc(12px+env(safe-area-inset-left))]"
       style={{ background: "var(--paper-2)", borderColor: "var(--line)" }}
     >
       <div className="hidden md:mb-6 md:block">
@@ -41,10 +41,12 @@ export function TabBar({ addButton }: { addButton?: ReactNode }) {
             key={tab.key}
             to={tab.to}
             aria-current={isActive ? "page" : undefined}
-            className={`flex min-h-11 flex-1 flex-col items-center justify-center py-2.5 text-[12px] no-underline transition-[color,background-color,font-weight,scale] duration-150 ease-out active:scale-[0.98] md:flex-none md:flex-row md:justify-start md:gap-3 md:rounded-[7px] md:px-2.5 md:py-0 md:text-[15px] ${focusRing} ${
-              isActive ? "md:font-semibold md:bg-[var(--moss-wash)]" : ""
+            className={`flex min-h-11 flex-1 flex-col items-center justify-center py-2.5 text-[12px] no-underline transition-[color,background-color,font-weight,scale] duration-150 ease-out active:scale-[0.98] md:flex-none md:flex-row md:justify-start md:gap-3 md:rounded-[5px] md:pl-3 md:pr-2.5 md:py-0 md:text-[15px] ${focusRing} ${
+              isActive
+                ? "font-semibold border-t-2 md:border-t-0 md:border-l-2 md:bg-[var(--paper-sunk)]"
+                : "border-t-2 border-transparent md:border-t-0 md:border-l-2"
             }`}
-            style={{ color: isActive ? "var(--moss-2)" : "var(--ink-3)" }}
+            style={{ color: isActive ? "var(--action, var(--moss-2))" : "var(--ink-3)" }}
           >
             <Icon name={tab.key} className="mb-1 md:mb-0" />
             <span>{t(`tabs.${tab.key}`)}</span>

@@ -26,6 +26,7 @@ export default function ExpenseEditor() {
   });
 
   const remove = useDeleteExpense(ledgerId);
+  const [dirty, setDirty] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
   // The optimistic delete takes the row out of the list while the DELETE is in
@@ -37,7 +38,25 @@ export default function ExpenseEditor() {
   const expense = found ?? (remove.isPending ? kept : undefined);
 
   // Every state below gets the header, so a failed load is never a dead end.
-  const header = <PageHeader title={t("expense.edit")} back={`/ledgers/${ledgerId}`} />;
+  const header = (
+    <div
+      onClickCapture={(event) => {
+        if (
+          dirty &&
+          event.target instanceof Element &&
+          event.target.closest("a") &&
+          !event.metaKey &&
+          !event.ctrlKey &&
+          !event.shiftKey &&
+          !window.confirm(t("expense.discardEdit"))
+        ) {
+          event.preventDefault();
+        }
+      }}
+    >
+      <PageHeader title={t("expense.edit")} back={`/ledgers/${ledgerId}`} />
+    </div>
+  );
 
   let body;
   if (expenses.isPending) {
@@ -82,7 +101,7 @@ export default function ExpenseEditor() {
       <>
         {header}
 
-        <ExpenseForm expense={expense} onDone={back} />
+        <ExpenseForm key={expense.id} expense={expense} onDone={back} onDirtyChange={setDirty} />
 
         <div className="mt-6 border-t pt-4" style={{ borderColor: "var(--line)" }}>
           <Button variant="danger" onClick={() => setConfirming(true)}>
@@ -96,7 +115,7 @@ export default function ExpenseEditor() {
     );
   }
 
-  // The form's sticky footer does not pad the safe area (a Sheet already does), so the page does.
+  // The edit screen lives outside the Sheet, so the page owns safe-area padding.
   return (
     <>
       <div className="pad-safe-bottom">{body}</div>

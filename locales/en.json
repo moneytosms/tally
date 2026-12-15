@@ -17,6 +17,7 @@
     "you": "You"
   },
   "nav": {
+    "skipToContent": "Skip to main content",
     "current": "current tab",
     "main": "Main"
   },
@@ -47,8 +48,14 @@
     "retry": "Try again"
   },
   "confirm": {
-    "deleteExpense": { "title": "Delete this expense?", "action": "Delete expense" },
-    "deleteComment": { "title": "Delete this comment?", "action": "Delete comment" },
+    "deleteExpense": {
+      "title": "Delete this expense?",
+      "action": "Delete expense"
+    },
+    "deleteComment": {
+      "title": "Delete this comment?",
+      "action": "Delete comment"
+    },
     "restoreRevision": {
       "title": "Restore this version?",
       "body": "It rewrites the amount and the split, and every balance follows. This is itself recorded here, so you can come back.",
@@ -64,9 +71,18 @@
       "body": "It disappears for everyone in it.",
       "action": "Delete ledger"
     },
-    "leaveLedger": { "title": "Leave this ledger?", "action": "Leave ledger" },
-    "removeMember": { "title": "Remove {name}?", "action": "Remove {name}" },
-    "mergeGuest": { "title": "Merge {guest} into {name}?", "action": "Merge" },
+    "leaveLedger": {
+      "title": "Leave this ledger?",
+      "action": "Leave ledger"
+    },
+    "removeMember": {
+      "title": "Remove {name}?",
+      "action": "Remove {name}"
+    },
+    "mergeGuest": {
+      "title": "Merge {guest} into {name}?",
+      "action": "Merge"
+    },
     "revokePasskey": {
       "title": "Revoke this passkey?",
       "body": "This device will no longer be able to sign in with it.",
@@ -77,17 +93,35 @@
       "body": "They will need a fresh invite to re-enrol.",
       "action": "Revoke passkey"
     },
-    "signOut": { "title": "Sign out of tally on this device?", "action": "Sign out" },
-    "clearPassword": { "title": "Clear this password?", "action": "Clear password" },
-    "deleteAccount": { "title": "Delete {name}?", "action": "Delete account" },
-    "deleteCategory": { "title": "Delete this category?", "action": "Delete category" },
-    "revokeInvite": { "title": "Revoke this invite?", "action": "Revoke invite" },
+    "signOut": {
+      "title": "Sign out of tally on this device?",
+      "action": "Sign out"
+    },
+    "clearPassword": {
+      "title": "Clear this password?",
+      "action": "Clear password"
+    },
+    "deleteAccount": {
+      "title": "Delete {name}?",
+      "action": "Delete account"
+    },
+    "deleteCategory": {
+      "title": "Delete this category?",
+      "action": "Delete category"
+    },
+    "revokeInvite": {
+      "title": "Revoke this invite?",
+      "action": "Revoke invite"
+    },
     "signOutEverywhere": {
       "title": "Sign {name} out everywhere?",
       "body": "Every device they are signed in on will be signed out.",
       "action": "Sign out everywhere"
     },
-    "promote": { "title": "Promote {name} to a full account?", "action": "Promote" }
+    "promote": {
+      "title": "Promote {name} to a full account?",
+      "action": "Promote"
+    }
   },
   "amount": {
     "visible": {
@@ -226,6 +260,10 @@
     "mergeFailed": "Could not merge that guest."
   },
   "expense": {
+    "discardDraftTitle": "Discard this expense draft?",
+    "discardDraftBody": "The expense hasn’t been saved.",
+    "discardDraft": "Discard draft",
+    "keepEditing": "Keep editing",
     "add": "Add expense",
     "newTitle": "New expense",
     "description": "Description",
@@ -266,7 +304,7 @@
     "participants": "Split between",
     "shareLabel": "share",
     "sharePending": "share pending",
-    "refundNote": "This is a refund. It moves balances back toward zero.",
+    "refundNote": "Enter positive amounts. The refund reverses the shares shown below.",
     "saveFailed": "Could not save that expense.",
     "value": {
       "equal": "Equal share",
@@ -322,7 +360,23 @@
     "lessDetails": "Hide details",
     "detailsSummary": "{date} · {note}",
     "noNote": "no note",
-    "splitEvenly": "Split evenly"
+    "splitEvenly": "Split evenly",
+    "kind": "Transaction type",
+    "charge": "Expense",
+    "addRefund": "Add refund",
+    "refundAdded": "Refund added",
+    "allCategories": "All categories",
+    "fewerCategories": "Fewer categories",
+    "destination": "Adding to {name}",
+    "unavailable": "This ledger is no longer available for expenses.",
+    "changeLedger": "Change ledger? This resets the payer, participants and split values. The rest of your draft stays here.",
+    "reviewRoster": "Someone in this split left the ledger. Review the current members before saving.",
+    "useRoster": "Use current members",
+    "choosePayer": "Choose a payer",
+    "discardEdit": "Discard unsaved changes?",
+    "remainderFallback": "Odd paise go to the first person in the split.",
+    "zeroExact": "Leave someone out instead of entering a zero share.",
+    "unsigned": "Enter a positive amount. Choose Refund to reverse a payment."
   },
   "balances": {
     "overall": "overall",
@@ -455,7 +509,7 @@
       "hiddenLabels": "Some amounts are hidden to keep the picture clear. Select an arrow or a member to see its amount.",
       "help": "Drag a member to move them, drag the background to pan, pinch or use the buttons to zoom.",
       "owed": "+{amount} is owed",
-      "owes": "\u2212{amount} owes",
+      "owes": "−{amount} owes",
       "settled": "settled",
       "edgeLabel": "{amount} to pay",
       "edgeAria": "{pays}: {amount}",
@@ -480,6 +534,33 @@
       "heading": "Export",
       "open": "Export or print",
       "pdf": "Print or save as PDF"
+    },
+    "receipt": {
+      "youPay": "You pay {name}",
+      "paysYou": "{name} pays you",
+      "yourTransfers": "Your transfers",
+      "rest": "Other transfers",
+      "map": "View transfer map",
+      "hideMap": "Hide transfer map",
+      "why": "Why this amount?",
+      "whyFor": "Why this amount? {from} pays {to}",
+      "directNet": "Direct balance between {from} and {to}",
+      "indirect": "No direct expenses connect these two people. This transfer clears balances through other members.",
+      "viaOthers": "Includes balances through other members",
+      "handoff": "Opening UPI won’t record a payment. Check that the transfer succeeded before recording it here.",
+      "recordHint": "Only record money that has already changed hands.",
+      "record": "Record payment",
+      "more": "More options",
+      "writeOff": "Write off this amount",
+      "writeConfirm": "Write off {amount} owed by {from} to {to}? Nobody will be asked to pay this amount. This cannot be undone.",
+      "uncertain": "Payment record unconfirmed. Check the recorded settlements before trying again.",
+      "retryBalance": "Couldn’t verify all ledger balances. Refresh before recording a payment.",
+      "pendingBalance": "Checking every ledger…",
+      "byPerson": "By person",
+      "settleWith": "Settle up with {name}",
+      "refresh": "Refresh balances",
+      "stale": "Balances may have changed. Review the latest figures before continuing.",
+      "upiUnavailable": "No UPI shortcut available. If you’ve already paid through UPI, you can still record it here."
     }
   },
   "profile": {
@@ -529,12 +610,13 @@
     "themeMidnight": "Midnight",
     "themeEmber": "Ember",
     "themeLight": "Light",
-    "themeDarkGroup": "Dark"
+    "themeDarkGroup": "Dark",
+    "passwordOnly": "You sign in with a password. Add a passkey for another way in."
   },
   "onboarding": {
     "title": "tally",
     "subtitle": "Split expenses with the people you actually see.",
-    "invitedSubtitle": "You've been invited to a ledger. Pick a name and you're in.",
+    "invitedSubtitle": "Create an account or sign in to accept this invitation.",
     "bootstrapSecret": "Bootstrap secret",
     "nameRequired": "Enter a name so people know who you are.",
     "secretRequired": "Enter the bootstrap secret from your deployment.",
@@ -587,7 +669,16 @@
     "signUpFailed": "Could not create that account.",
     "or": "or",
     "passkeyAlternative": "Use a passkey instead",
-    "passwordAlternative": "Use an email and password instead"
+    "passwordAlternative": "Use an email and password instead",
+    "inviteTitle": "You’re invited to tally",
+    "joinAs": "Signed in as",
+    "acceptInvite": "Accept invite",
+    "backToLedgers": "Go to my ledgers",
+    "joinProblem": {
+      "unavailable": "This link may have expired, been revoked or already been used. Check your ledgers or ask for a new link.",
+      "changed": "Your session changed. Check the account above before accepting.",
+      "retry": "We couldn’t confirm the invite. Check your ledgers or try again."
+    }
   },
   "add": {
     "expense": "Add expense",
@@ -599,6 +690,8 @@
     "pairBody": "Costs shared with a single person."
   },
   "ledgerNav": {
+    "why": "Why this amount?",
+    "addPeople": "Add people",
     "label": "Ledger sections",
     "expenses": "Expenses",
     "settle": "Settle",
@@ -694,7 +787,13 @@
     "customFrom": "From",
     "customTo": "To",
     "invalidRange": "End date must be on or after the start date.",
-    "chartLoading": "Loading chart"
+    "chartLoading": "Loading chart",
+    "paidOnly": "You paid for others but had no share in these expenses.",
+    "emptyPeriod": "No expenses in this period",
+    "emptyPeriodBody": "Try a different date range or see all time.",
+    "shareByCategory": "Your share by category",
+    "monthValues": "Monthly amounts",
+    "unnamedMember": "Unnamed member"
   },
   "insightsTab": {
     "totalsLine": "{expenses} · {ledgers}",
@@ -724,7 +823,10 @@
     "delete": "Delete series",
     "deleteConfirm": "Delete this series? Occurrences already created stay.",
     "editFutureOnly": "Edits affect future occurrences only.",
-    "saveFailed": "Could not save the series."
+    "saveFailed": "Could not save the series.",
+    "manage": "Manage",
+    "ended": "Schedule ended",
+    "scheduled": "Scheduled"
   },
   "notifications": {
     "title": "Notifications",
@@ -798,6 +900,7 @@
     "promoteDone": "Promoted to a full account."
   },
   "activity": {
+    "detailsUnavailable": "Activity is available, but the related expense details couldn’t load.",
     "none": "Nothing has happened here yet.",
     "noneBody": "Expenses, settlements and changes to members appear here as they happen.",
     "added": "{name} added {description}",
@@ -875,6 +978,8 @@
     "exampleBare": "450 dinner"
   },
   "home": {
+    "viewBalances": "View balances",
+    "otherLedgers": "Other ledgers",
     "greeting": "Hi, {name}",
     "owed": "owed to you",
     "owe": "you owe",

@@ -300,9 +300,11 @@ export function YouTab() {
       <SectionHeading as="h3">{t("profile.devices")}</SectionHeading>
       <Card>
         {me.data.credentials.length === 0 ? (
-          // Not a quiet list item: this is the state where closing the tab can
-          // cost the account, so it is styled as the warning it is.
-          <Notice tone="warn">{t("profile.noDevicesWarning")}</Notice>
+          me.data.hasPassword ? (
+            <p className="pb-2 text-[14px] text-[var(--ink-2)]">{t("profile.passwordOnly")}</p>
+          ) : (
+            <Notice tone="warn">{t("profile.noDevicesWarning")}</Notice>
+          )
         ) : (
           me.data.credentials.map((c) => (
             <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[15px]">

@@ -7,8 +7,14 @@ export function Select({ className = "", ...props }: SelectHTMLAttributes<HTMLSe
   return (
     <select
       {...props}
-      className={`min-h-11 w-full rounded-[6px] border px-3 text-[16px] ${focusRing} ${className}`}
-      style={{ background: "var(--paper-sunk)", borderColor: "var(--line-2)", color: "var(--ink)", ...props.style }}
+      className={`min-h-11 min-w-0 w-full rounded-[var(--radius)] border px-3 text-[16px] transition-colors disabled:cursor-not-allowed disabled:opacity-60 placeholder:text-[var(--supporting)] ${focusRing} ${className}`}
+      style={{
+        background: "var(--surface-field)",
+        borderColor:
+          props["aria-invalid"] === true || props["aria-invalid"] === "true" ? "var(--danger)" : "var(--control-edge)",
+        color: "var(--foreground)",
+        ...props.style,
+      }}
     />
   );
 }

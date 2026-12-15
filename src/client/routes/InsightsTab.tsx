@@ -1,4 +1,5 @@
-import { Suspense, useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useSearchParams } from "react-router";
 import {
   Amount,
   Avatar,
@@ -13,7 +14,7 @@ import {
   SectionHeading,
   Segmented,
 } from "~/client/components/ui";
-import { CategoryChart, ChartFallback, MonthChart } from "~/client/components/charts";
+import { MonthlyAmounts } from "./MonthlyAmounts";
 import { useInsights, type Insights } from "~/client/lib/queries";
 import { CategoryList } from "~/client/components/CategoryList";
 import { t } from "~/client/i18n";
@@ -39,7 +40,7 @@ function InsightsBody({ data }: { data: Insights }) {
     <>
       <Card className="mb-4">
         {/* The one hero amount on this screen. */}
-        <Amount paise={data.totals.spent} label={t("insights.youSpent")} tone="neutral" hero />
+        <Amount paise={data.totals.spent} label={t("expense.yourShare")} tone="neutral" hero />
         <div
           className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-2.5"
           style={{ borderColor: "var(--line)" }}
@@ -54,58 +55,59 @@ function InsightsBody({ data }: { data: Insights }) {
         </div>
       </Card>
 
-      <section>
-        <SectionHeading>{t("insights.byCategory")}</SectionHeading>
-        <Card>
-          {/* One bar is a rectangle, not a comparison. The list below carries the
-              same numbers, so the chart only earns its space once there's a shape. */}
-          {data.byCategory.length > 1 && (
-            <Suspense fallback={<ChartFallback height={Math.max(120, data.byCategory.length * 32)} />}>
-              <CategoryChart data={data.byCategory} />
-            </Suspense>
-          )}
-          <CategoryList categories={data.byCategory} itemLabel={t("expense.yourShare")} />
-        </Card>
-      </section>
-
-      {data.byMonth.length > 1 && (
+      {data.byCategory.length > 0 ? (
         <section>
-          <SectionHeading>{t("insights.byMonth")}</SectionHeading>
+          <SectionHeading>{t("insights.shareByCategory")}</SectionHeading>
           <Card>
-            <Suspense fallback={<ChartFallback height={180} />}>
-              <MonthChart data={data.byMonth} />
-            </Suspense>
+            <CategoryList categories={data.byCategory} itemLabel={t("expense.yourShare")} />
           </Card>
         </section>
+      ) : (
+        <Notice tone="info">{t("insights.paidOnly")}</Notice>
       )}
 
-      <section>
-        <SectionHeading>{t("insights.mostSpentWith")}</SectionHeading>
-        <ul className="flex flex-col gap-2">
-          {data.mostSpentWith.map((p) => (
-            <Card as="li" key={p.userId} className="flex items-center justify-between gap-2.5">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <Avatar name={p.displayName} />
-                <div className="min-w-0">
-                  <div className="truncate text-[15px]">{p.displayName}</div>
-                  <div className="text-[13px]" style={{ color: "var(--ink-3)" }}>
-                    {t("insights.sharedExpenses", { count: p.sharedExpenseCount })}
+      <MonthlyAmounts months={data.byMonth} />
+
+      {data.mostSpentWith.length > 0 && (
+        <section>
+          <SectionHeading>{t("insights.mostSpentWith")}</SectionHeading>
+          <ul className="flex flex-col gap-2">
+            {data.mostSpentWith.map((p) => (
+              <Card as="li" key={p.userId} className="flex items-center justify-between gap-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Avatar name={p.displayName} />
+                  <div className="min-w-0">
+                    <div className="truncate text-[15px]">{p.displayName}</div>
+                    <div className="text-[13px]" style={{ color: "var(--ink-3)" }}>
+                      {t("insights.sharedExpenses", { count: p.sharedExpenseCount })}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <Amount paise={p.sharedTotal} label={t("ledger.spent")} tone="neutral" />
-            </Card>
-          ))}
-        </ul>
-      </section>
+                <Amount paise={p.sharedTotal} label={t("expense.yourShare")} tone="neutral" />
+              </Card>
+            ))}
+          </ul>
+        </section>
+      )}
     </>
   );
 }
 
 export function InsightsTab() {
-  const [range, setRange] = useState<Range>("all");
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
+  // Replace rather than push so Back from a receipt restores the selected
+  // range without first replaying every edit of a date field.
+  const [params, setParams] = useSearchParams();
+  const selected = params.get("range");
+  const range: Range = selected === "12m" || selected === "30d" || selected === "custom" ? selected : "all";
+  const customFrom = params.get("from") ?? "";
+  const customTo = params.get("to") ?? "";
+  const update = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  };
+  const setRange = (next: Range) => update("range", next === "all" ? "" : next);
 
   const customBounds = useMemo(() => parseCustomRange(customFrom, customTo), [customFrom, customTo]);
   const customInvalid = range === "custom" && customFrom !== "" && customTo !== "" && customBounds === null;
@@ -144,7 +146,7 @@ export function InsightsTab() {
               type="date"
               value={customFrom}
               max={customTo || undefined}
-              onChange={(e) => setCustomFrom(e.target.value)}
+              onChange={(e) => update("from", e.target.value)}
             />
           </Field>
           <Field label={t("insights.customTo")}>
@@ -152,7 +154,7 @@ export function InsightsTab() {
               type="date"
               value={customTo}
               min={customFrom || undefined}
-              onChange={(e) => setCustomTo(e.target.value)}
+              onChange={(e) => update("to", e.target.value)}
             />
           </Field>
           {customInvalid && <Notice tone="danger">{t("insights.invalidRange")}</Notice>}
@@ -172,8 +174,20 @@ export function InsightsTab() {
             </Button>
           }
         />
-      ) : insights.data.totals.expenseCount === 0 ? (
-        <EmptyState title={t("empty.insights")} body={t("empty.insightsBody")} />
+      ) : insights.data.totals.expenseCount === 0 && insights.data.totals.ledgerCount === 0 ? (
+        range === "all" ? (
+          <EmptyState title={t("empty.insights")} body={t("empty.insightsBody")} />
+        ) : (
+          <EmptyState
+            title={t("insights.emptyPeriod")}
+            body={t("insights.emptyPeriodBody")}
+            action={
+              <Button variant="ghost" onClick={() => setRange("all")}>
+                {t("insights.rangeAll")}
+              </Button>
+            }
+          />
+        )
       ) : (
         <InsightsBody data={insights.data} />
       )}
