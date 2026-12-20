@@ -1,0 +1,9 @@
+name = "tally_proof"
+defaultTargets = ["Tally"]
+
+[[lean_lib]]
+name = "Tally"
+
+[[lean_exe]]
+name = "difftest"
+root = "Main"

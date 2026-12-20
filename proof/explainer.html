@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Is Tally's maths right? A computer-checked proof, in plain words</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 18mm 16mm; }
+  :root { --ink:#1d2433; --soft:#5b6578; --line:#d9dde6; --ok:#17794a; --okbg:#e8f6ee; --warn:#8a5a00; --warnbg:#fff4de; --acc:#1f4fd8; --accbg:#eef2ff; }
+  * { box-sizing: border-box; }
+  body { font-family: "DejaVu Sans", "Noto Sans", Arial, sans-serif; color: var(--ink); font-size: 10.6pt; line-height: 1.5; margin: 0; }
+  h1 { font-size: 23pt; line-height: 1.15; margin: 0 0 6px; }
+  h2 { font-size: 15pt; margin: 22px 0 6px; padding-top: 4px; border-top: 2px solid var(--ink); }
+  h3 { font-size: 11.6pt; margin: 14px 0 3px; }
+  p { margin: 5px 0 8px; }
+  .sub { color: var(--soft); font-size: 11pt; margin-bottom: 14px; }
+  .box { border-radius: 8px; padding: 10px 14px; margin: 10px 0; page-break-inside: avoid; }
+  .ok { background: var(--okbg); border: 1.5px solid var(--ok); }
+  .warn { background: var(--warnbg); border: 1.5px solid #e0b25c; }
+  .note { background: var(--accbg); border: 1.5px solid #b9c6f5; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; }
+  tr { page-break-inside: avoid; }
+  h2, h3 { page-break-after: avoid; break-after: avoid; }
+  th, td { border: 1px solid var(--line); padding: 5px 8px; vertical-align: top; text-align: left; }
+  th { background: #f3f5f9; font-size: 9.6pt; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tick { color: var(--ok); font-weight: 700; }
+  code, .mono { font-family: "DejaVu Sans Mono", monospace; font-size: 9pt; background: #f1f3f7; padding: 1px 4px; border-radius: 3px; }
+  pre { font-family: "DejaVu Sans Mono", monospace; font-size: 8.8pt; background: #f1f3f7; padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; page-break-inside: avoid; }
+  .big { font-size: 13pt; font-weight: 700; }
+  .pb { page-break-before: always; }
+  .cols { display: flex; gap: 14px; } .cols > div { flex: 1; }
+  .tag { display:inline-block; font-size: 8.4pt; font-weight:700; padding:1px 7px; border-radius:10px; background:var(--okbg); color:var(--ok); border:1px solid var(--ok); }
+  .small { font-size: 9pt; color: var(--soft); }
+  ul, ol { margin: 4px 0 8px; padding-left: 20px; } li { margin: 2px 0; }
+  .pos { color: var(--ok); font-weight: 600; } .neg { color: #b3261e; font-weight: 600; }
+</style></head><body>
+
+<h1>Is Tally's maths right?</h1>
+<div class="sub">A computer-checked proof, explained in plain words &middot; no maths background needed &middot; 20 Dec 2026</div>
+
+<div class="box ok">
+<p class="big">The short answer: yes. Every rupee is accounted for, every time.</p>
+<p>We took the exact rules Tally uses to split an expense, work out who owes what, and suggest who should pay whom.
+We wrote those rules into <b>Lean</b>, a program that checks mathematical proofs. Lean then confirmed, for <b>every possible input and not just a few examples</b>, that the rules can never lose money, invent money, or leave someone with the wrong amount.</p>
+<p style="margin-bottom:2px">Then we checked that the proof really describes Tally's actual code by running the real code and the proof side by side on <b>152,000 random cases</b>. They agreed every single time.</p>
+</div>
+
+<h2>The seven promises</h2>
+<p>Each row is a promise your friends can hold Tally to. Every one is now a theorem that Lean has checked.</p>
+<table>
+<tr><th>#</th><th>The promise, in plain words</th><th>Lean name</th><th>Status</th></tr>
+<tr><td>1</td><td><b>Every expense is split completely.</b> The shares always add up to exactly the bill. Not one paisa is lost or added.</td><td><code>resolveSplits_sum</code></td><td class="tick">Proved</td></tr>
+<tr><td>2</td><td><b>Rounding is tiny and fair.</b> When a bill doesn't divide evenly, the leftover is always less than one paisa per person, and it goes to one person (the payer).</td><td><code>remainder_bound</code></td><td class="tick">Proved</td></tr>
+<tr><td>3</td><td><b>Nobody's gain is created from nowhere.</b> In every Ledger, what some people are owed always equals what others owe. They cancel to exactly zero.</td><td><code>netPositions_sum_zero</code></td><td class="tick">Proved</td></tr>
+<tr><td>4</td><td><b>Every number can be explained.</b> Your balance is always: what you paid &minus; your share + what you handed over &minus; what you received.</td><td><code>net_breakdown</code></td><td class="tick">Proved</td></tr>
+<tr><td>5</td><td><b>A payment can't overshoot.</b> You can't record paying more than you owe, or paying someone who isn't owed. Nobody flips from "owes" to "is owed" by settling.</td><td><code>settlement_never_overshoots</code></td><td class="tick">Proved</td></tr>
+<tr><td>6</td><td><b>The suggested payments clear everyone to exactly &#8377;0.</b> If everyone does what Tally suggests, every single balance ends at zero.</td><td><code>plan_settles</code></td><td class="tick">Proved</td></tr>
+<tr><td>7</td><td><b>The suggestions are sensible.</b> Each payment is a positive amount, goes from someone who owes to someone who is owed, and there are at most <i>(people &minus; 1)</i> of them.</td><td><code>plan_small</code>, <code>plan_direction</code>, <code>transferPlan_correct</code></td><td class="tick">Proved</td></tr>
+</table>
+
+<h2>What is a "proof", and why is it better than tests?</h2>
+<p><b>A test</b> tries some examples: "split &#8377;1,000 three ways, and check the answer." If it passes, you know that example works. You don't know about the next one.</p>
+<p><b>A proof</b> covers <i>all</i> inputs at once, including &#8377;1,000, &#8377;1,000.01, a &#8377;3 refund split 7 ways, and every other case you could dream up. That is the difference.</p>
+<p><b>Lean</b> is a tool that checks proofs line by line, like a very strict referee. It does not take anyone's word. If a proof has a gap, Lean refuses it. Our proof has <b>no gaps and no "trust me" shortcuts</b>: we asked Lean to list everything it relied on, and it names only three standard rules of logic that all of mathematics uses.</p>
+
+<h2>Promise by promise, with a real trip</h2>
+<p>Four friends, one trip: <b>Asha, Ben, Chitra, Dev</b>. All the numbers below were produced by Tally's real code, not by hand.</p>
+<table>
+<tr><th>What happened</th><th>Paid by</th><th class="num">Bill</th><th>How split</th><th>Each person's share</th></tr>
+<tr><td>Hotel</td><td>Asha</td><td class="num">&#8377;9,000.00</td><td>equally, 4 people</td><td>&#8377;2,250.00 each</td></tr>
+<tr><td>Dinner</td><td>Ben</td><td class="num">&#8377;1,000.00</td><td>equally, Asha/Ben/Chitra</td><td>Asha &#8377;333.33 &middot; <b>Ben &#8377;333.34</b> &middot; Chitra &#8377;333.33</td></tr>
+<tr><td>Taxi</td><td>Chitra</td><td class="num">&#8377;600.00</td><td>shares 2 : 1 : 1</td><td>Asha &#8377;300.00 &middot; Chitra &#8377;150.00 &middot; Dev &#8377;150.00</td></tr>
+<tr><td>Refund</td><td>Dev</td><td class="num">&minus;&#8377;200.00</td><td>equally, 4 people</td><td>&minus;&#8377;50.00 each (they get money back)</td></tr>
+</table>
+
+<h3>Promise 1 &amp; 2: The shares add up exactly</h3>
+<p>Dinner: &#8377;1,000.00 &divide; 3 = &#8377;333.333&hellip; There is no way to pay a third of a paisa. So Tally gives everyone &#8377;333.33 (that's &#8377;999.99 in total) and the <b>one leftover paisa goes to the person who paid</b>, Ben. Result: 333.33 + 333.34 + 333.33 = <b>&#8377;1,000.00</b> exactly.</p>
+<div class="box note"><b>What Lean proved:</b> this always works out. Whatever the bill and however many people, the shares add to the bill exactly (Promise 1). And the leftover can never be more than <i>one paisa per person</i>. For 3 people, at most 2 paise, which the payer absorbs (Promise 2). This holds for refunds too, with the sign reversed.</div>
+
+<h3>Promise 3: Money can't appear or vanish</h3>
+<p>Picture a see-saw. Every time someone is <i>owed</i> &#8377;100, someone else <i>owes</i> &#8377;100. Add up everyone's balance in a Ledger and you must get zero. Here: Asha is owed <span class="pos">+&#8377;6,166.67</span>; Ben, Chitra and Dev owe <span class="neg">&minus;&#8377;1,533.34</span>, <span class="neg">&minus;&#8377;2,083.33</span> and <span class="neg">&minus;&#8377;2,550.00</span>. Total: 6,166.67 &minus; 1,533.34 &minus; 2,083.33 &minus; 2,550.00 = <b>0.00</b>.</p>
+<div class="box note"><b>What Lean proved:</b> this is true for <i>any</i> list of expenses and payments you could ever enter. It is built into how the arithmetic works, not something that has to be remembered or double-checked.</div>
+
+<h3>Promise 4: Every number can be explained</h3>
+<p>Ben's &minus;&#8377;1,533.34, shown as a sum: he <b>paid</b> &#8377;1,000.00 (dinner) and his <b>share</b> of everything was &#8377;2,533.34 (hotel 2,250.00 + dinner 333.34 &minus; refund 50.00). 1,000.00 &minus; 2,533.34 = <b>&minus;1,533.34</b>.</p>
+<div class="box note"><b>What Lean proved:</b> for every person, always, balance = paid &minus; share + handed over &minus; received. So the "why?" behind any balance is never a mystery. It is a plain sum anyone can redo.</div>
+
+<h2>Settling up</h2>
+<h3>Promise 5: You can't pay too much</h3>
+<p>Say Dev owes &#8377;2,550.00 and pays Asha &#8377;500.00. Tally accepts that, because 500 is no more than Dev owes and no more than Asha is owed. Dev's debt drops to &#8377;2,050.00 and Asha is now owed &#8377;5,666.67. The Ledger still adds to zero. If Dev tried to "pay" &#8377;5,000.00, Tally would say no, because he'd flip from owing to being owed.</p>
+<div class="box note"><b>What Lean proved:</b> any settlement Tally accepts only moves two people, by exactly the amount stated, and neither ends up on the wrong side of zero.</div>
+
+<h3>Promises 6 &amp; 7: The suggested payments</h3>
+<p>After Dev's &#8377;500, Tally suggests three payments (all to Asha, who is the one owed money):</p>
+<table>
+<tr><th>Who pays</th><th>Pays</th><th class="num">Amount</th></tr>
+<tr><td>Chitra</td><td>Asha</td><td class="num">&#8377;2,083.33</td></tr>
+<tr><td>Dev</td><td>Asha</td><td class="num">&#8377;2,050.00</td></tr>
+<tr><td>Ben</td><td>Asha</td><td class="num">&#8377;1,533.34</td></tr>
+</table>
+<p>Check: Asha receives 2,083.33 + 2,050.00 + 1,533.34 = &#8377;5,666.67, exactly what she was owed. Each payer pays exactly what they owed. Everyone ends at &#8377;0.</p>
+<div class="box note"><b>How Tally picks them:</b> it matches the person owed the most with the person who owes the most, moves as much as it can, and repeats. Each step completely finishes at least one person, so with 4 people there are never more than 3 payments.<br>
+<b>What Lean proved:</b> for <i>any</i> set of balances, in <i>any</i> order the people are lined up, the payments (a) leave everybody at exactly zero, (b) are all positive amounts, (c) always go from someone who owes to someone who is owed, and (d) number at most (people &minus; 1).</div>
+
+<h2>"But is the proof about the real code?"</h2>
+<p>Good question, and the right one to ask. A proof about <i>a</i> program means nothing if it isn't <i>your</i> program. Here is how we closed that gap:</p>
+<ol>
+<li><b>Line-by-line copy.</b> We rewrote Tally's three money functions (<code>resolveSplits</code>, <code>netPositions</code>, <code>transferPlan</code>) in Lean, keeping every check and every rounding rule the same. Amounts are whole numbers of paise, exactly as in the app.</li>
+<li><b>Side-by-side run.</b> We built the Lean version into a program and fed it the same random inputs as Tally's real, unmodified source files: single expenses of every split type (including bad ones that must be rejected) and whole Ledgers with refunds, payers who didn't share the bill, and partial settlements. We compared the answers character for character.</li>
+<li><b>Does the test have teeth?</b> We deliberately broke a copy of the app code in two ways: once by dropping the leftover paisa, once by making a payment use the bigger number instead of the smaller. The side-by-side run caught both immediately (12,670 and 6,360 disagreements). Then we put the real code back.</li>
+<li><b>Tally's own tests.</b> The 133 existing tests covering these functions all pass.</li>
+</ol>
+<table>
+<tr><th>Check</th><th class="num">Cases</th><th class="num">Disagreements</th></tr>
+<tr><td>Real code vs. proof, seed 20260101</td><td class="num">38,000</td><td class="num"><b>0</b></td></tr>
+<tr><td>Real code vs. proof, seeds 1, 2, 3</td><td class="num">114,000</td><td class="num"><b>0</b></td></tr>
+<tr><td>Theorem conclusions re-checked on the real code's own output, seed 20260101 (sums, zero balance, &le; n&minus;1 payments&hellip;)</td><td class="num">28,267</td><td class="num"><b>0</b></td></tr>
+<tr><td>Deliberately broken code (2 bugs)</td><td class="num">76,000</td><td class="num">19,030 (caught)</td></tr>
+<tr><td>Tally's existing automated tests</td><td class="num">133</td><td class="num"><b>0</b> failing</td></tr>
+</table>
+
+<h2>What this does <u>not</u> prove (the honest part)</h2>
+<div class="box warn">
+<ul>
+<li><b>It can't tell whether an amount is true.</b> If someone types &#8377;900 when the receipt says &#8377;800, Tally splits &#8377;900 perfectly. The proof guarantees the <i>maths</i>, not the <i>honesty</i> of the input. (That's what Tally's edit history is for: every edit keeps the earlier version.)</li>
+<li><b>Two settlements at the exact same instant.</b> Promise 5 holds for each payment checked on its own. The code's own comment notes that two payments submitted simultaneously could both pass the check. We did not prove this case and it is a known, documented shortcut. It matters only if the same two people settle the same debt in the same split second.</li>
+<li><b>The database and screens.</b> That deleted items stay hidden, that an expense and its splits are saved together, push notifications, the "why?" trail display, bulk settle and recurring expenses are <i>not</i> in this proof. Tally's regular tests cover those.</li>
+<li><b>Size limits.</b> Lean uses whole numbers of any size; the app uses JavaScript numbers, which are exact up to about 9 quadrillion paise. Tally caps one expense at &#8377;10 billion, so a Ledger would need around 900 maximum-size expenses before this could matter. Not a realistic worry, but it is an assumption.</li>
+<li><b>The sorting step and loop.</b> The proof holds for <i>any</i> ordering, so sorting can't break it. We rewrote the app's <code>while</code> loop as recursion by hand; the 152,000-case comparison is what vouches for that translation, not the proof itself.</li>
+</ul>
+</div>
+
+<h2>Check it yourself</h2>
+<p>Everything is in the <code>proof/</code> folder of the Tally repo. To re-run it (needs the free Lean tool, <code>elan</code>):</p>
+<pre>cd proof
+lake build                     # Lean re-checks every theorem. Silence + "Build completed" = all proved
+lake env lean Tally/Axioms.lean # lists what each theorem relies on (only 3 standard logic rules)
+cd .. && node proof/diff/diff-test.mjs   # real Tally code vs. the proof, 38,000 random cases
+SEED=7 node proof/diff/diff-test.mjs     # try your own seed</pre>
+<p class="small">If a friend still doubts it: <code>grep -rn sorry proof/Tally</code> should print nothing. <code>sorry</code> is Lean's word for "I skipped this part", and there are none.</p>
+
+<h2>Where each promise lives</h2>
+<table>
+<tr><th>File</th><th>What's in it</th></tr>
+<tr><td><code>proof/Tally/Splits.lean</code></td><td>Splitting one expense: Promise 1 and 2 (mirrors <code>src/shared/money.ts</code>)</td></tr>
+<tr><td><code>proof/Tally/Balances.lean</code></td><td>Balances and settlements: Promises 3, 4, 5 (mirrors <code>netPositions</code>, <code>memberBreakdown</code> and the settlement check in <code>src/server/balances.ts</code> and <code>routes/settlements.ts</code>)</td></tr>
+<tr><td><code>proof/Tally/Transfers.lean</code>, <code>Final.lean</code></td><td>Who pays whom: Promises 6 and 7 (mirrors <code>transferPlan</code>)</td></tr>
+<tr><td><code>proof/Main.lean</code>, <code>proof/diff/diff-test.mjs</code></td><td>The side-by-side test against the real code</td></tr>
+</table>
+
+<h3>Words used</h3>
+<table>
+<tr><td style="width:24%"><b>Paise</b></td><td>The smallest unit of money. &#8377;1 = 100 paise. Tally only ever uses whole paise, never decimals, so there is no floating-point rounding drift.</td></tr>
+<tr><td><b>Net position</b></td><td>One person's balance in a Ledger: positive = owed money, negative = owes money.</td></tr>
+<tr><td><b>Theorem</b></td><td>A statement that has been proved true in every possible case.</td></tr>
+<tr><td><b>Lean</b></td><td>A free proof-checking program used by mathematicians and engineers to make sure a proof has no gaps.</td></tr>
+</table>
+</body></html>
