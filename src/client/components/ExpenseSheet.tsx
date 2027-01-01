@@ -38,7 +38,7 @@ const nameOf = (members: Member[], id: string) => members.find((m) => m.id === i
 /** What restoring a revision would actually change. A revision row is a whole
  *  prior expense, and "Edited by Asha" alone never said whether pressing restore
  *  moves money - this does. */
-export type RevisionChange = "total" | "payer" | "splits";
+export type RevisionChange = "total" | "payer" | "splits" | "mode" | "description" | "date" | "category" | "notes";
 
 /** Amount-per-member, order-independent: stable order matters to rounding, not to
  *  whether two splits are the same money. */
@@ -48,14 +48,23 @@ const splitKey = (splits: Expense["splits"]) =>
     .sort()
     .join("|");
 
-export function revisionDiff(
-  snapshot: Pick<Expense, "total" | "payerMemberId" | "splits">,
-  current: Pick<Expense, "total" | "payerMemberId" | "splits">,
-): RevisionChange[] {
+type Money = Pick<Expense, "total" | "payerMemberId" | "splits">;
+type Details = Pick<Expense, "description" | "paidAt" | "categoryId" | "notes" | "mode">;
+
+export function revisionDiff(snapshot: Money & Partial<Details>, current: Money & Partial<Details>): RevisionChange[] {
   const changes: RevisionChange[] = [];
   if (snapshot.total !== current.total) changes.push("total");
   if (snapshot.payerMemberId !== current.payerMemberId) changes.push("payer");
   if (splitKey(snapshot.splits) !== splitKey(current.splits)) changes.push("splits");
+  // A field an older snapshot never recorded counts as unchanged.
+  const differs = <K extends keyof Details>(key: K, norm: (v: Details[K]) => unknown = (v) => v) =>
+    snapshot[key] !== undefined && norm(snapshot[key] as Details[K]) !== norm(current[key] as Details[K]);
+  if (differs("mode")) changes.push("mode");
+  if (differs("description")) changes.push("description");
+  // By calendar day: saving the editor moves paidAt to that day's midnight.
+  if (differs("paidAt", (v) => new Date(v).toDateString())) changes.push("date");
+  if (differs("categoryId")) changes.push("category");
+  if (differs("notes", (v) => v ?? "")) changes.push("notes");
   return changes;
 }
 
