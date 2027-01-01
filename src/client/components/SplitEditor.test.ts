@@ -107,6 +107,9 @@ describe("preview", () => {
     expect(run("exact", { a: "abc" })).toEqual({ error: t("expense.error.exactFormat") });
     expect(run("exact", { a: "-5", b: "105" })).toEqual({ error: t("expense.error.negative") });
     expect(run("exact", { a: "5" }, -100_00)).toEqual({ error: t("expense.error.refundSign") });
+    // Every entry filled and adding up: one person gets money back, and that is allowed.
+    expect(run("exact", { a: "-5", b: "50", c: "55" })).toEqual({ splits: [-5_00, 50_00, 55_00] });
+    expect(run("exact", { a: "-5", b: "50", c: "50" })).toEqual({ error: t("expense.error.negative") });
     expect(run("shares", { a: "-1" })).toEqual({ error: t("expense.error.negative") });
     expect(run("percent", { a: "0" })).toEqual({ error: t("expense.error.positiveValue") });
   });

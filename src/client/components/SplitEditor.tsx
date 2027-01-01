@@ -70,6 +70,7 @@ function entryProblem({ total, mode, participants, raw }: PreviewInput): string 
   if (mode === "equal" || total === 0) return null;
   const missing: string[] = [];
   let entered = 0;
+  let opposite = false;
   for (const p of participants) {
     const text = (raw[p.memberId] ?? "").trim();
     if (!text) {
@@ -77,8 +78,7 @@ function entryProblem({ total, mode, participants, raw }: PreviewInput): string 
     } else if (mode === "exact") {
       const paise = rupeesToPaise(text);
       if (paise === null) return t("expense.error.exactFormat");
-      // A refund is split in negative amounts; anything pulling the other way is a slip.
-      if (paise * Math.sign(total) < 0) return t(total < 0 ? "expense.error.refundSign" : "expense.error.negative");
+      if (paise * Math.sign(total) < 0) opposite = true;
       if (paise === 0) missing.push(p.name);
       entered += paise;
     } else {
@@ -88,6 +88,9 @@ function entryProblem({ total, mode, participants, raw }: PreviewInput): string 
       entered += Number(text);
     }
   }
+  // An entry against the total's sign is usually a slip, but the split is valid if it still adds up.
+  if (opposite && (missing.length > 0 || entered !== total))
+    return t(total < 0 ? "expense.error.refundSign" : "expense.error.negative");
   if (missing.length === 0) return null;
   // Already adds up, so the empty ones are meant to get nothing: say who to take out.
   const target = mode === "exact" ? total : mode === "percent" ? 100 : null;
