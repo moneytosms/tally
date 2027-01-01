@@ -43,6 +43,13 @@
       "when": 1787080684500,
       "tag": "0006_classy_silver_centurion",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798795028441,
+      "tag": "0007_settlement_deleted_by",
+      "breakpoints": true
     }
   ]
 }

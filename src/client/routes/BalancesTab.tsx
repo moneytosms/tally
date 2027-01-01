@@ -67,6 +67,11 @@ export function queryView(q: {
   return q.data.length === 0 ? "empty" : "rows";
 }
 
+/** People in the order they matter: largest amount first, either direction. */
+export function sortPeople<T extends { displayName: string; net: number }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => Math.abs(b.net) - Math.abs(a.net) || a.displayName.localeCompare(b.displayName));
+}
+
 /** One leg of a bulk settle: what I owe one person in one ledger. */
 type Contribution = {
   ledgerId: string;
@@ -91,7 +96,7 @@ export default function BalancesTab() {
 
   const open = (ledgers.data ?? []).filter((l) => l.archivedAt === null);
   const all = Object.values(legs).flat();
-  const rows = friends.data ?? [];
+  const rows = sortPeople(friends.data ?? []);
   const view = queryView(friends);
   const ledgerView = queryView(ledgers);
   // One primary button per screen: only the first row the viewer has to settle gets it.
@@ -114,7 +119,7 @@ export default function BalancesTab() {
             return (
               <Card key={f.userId} className="flex items-center justify-between gap-2.5">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <Avatar name={f.displayName} />
+                  <Avatar name={f.displayName} size={32} />
                   <div className="min-w-0">
                     <div className="truncate text-[15px] font-medium">{f.displayName}</div>
                     <Amount paise={mine} label={t("balances.overall")} />
@@ -124,6 +129,7 @@ export default function BalancesTab() {
                   <Button
                     size="sm"
                     variant={f.userId === firstOwing ? "primary" : "ghost"}
+                    className="flex-none"
                     onClick={() => setBulkFor(f)}
                   >
                     {t("balances.settleUp")}
@@ -309,17 +315,31 @@ function BulkSettle({
     <>
       <div className="mb-3">
         <Amount paise={total} label={t("balances.bulkTotal", { name: friend.displayName })} tone="neutral" hero />
-        {bulkNoteShown(remainder) && (
-          <p className="mt-2 text-[13px]" style={{ color: "var(--ink-2)" }}>
-            {online
-              ? t("balances.bulkNote", {
-                  recorded: formatPaise(total),
-                  name: friend.displayName,
-                  remainder: formatPaise(remainder),
-                })
-              : t("balances.bulkNoteOffline", { name: friend.displayName })}
-          </p>
-        )}
+        {bulkNoteShown(remainder) &&
+          (online ? (
+            <div className="mt-3 border-y py-1" style={{ borderColor: "var(--line)" }}>
+              {(
+                [
+                  ["balances.payNow", total],
+                  ["balances.owedElsewhere", remainder],
+                  ["balances.leftAfter", remainder],
+                ] as const
+              ).map(([key, paise]) => (
+                <div key={key} className="py-1">
+                  <Amount
+                    paise={paise}
+                    label={t(key, { name: friend.displayName })}
+                    tone="neutral"
+                    className="w-full justify-between"
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-2 text-[13px]" style={{ color: "var(--ink-2)" }}>
+              {t("balances.bulkNoteOffline", { name: friend.displayName })}
+            </p>
+          ))}
       </div>
 
       <div className="mb-3">

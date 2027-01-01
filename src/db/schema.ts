@@ -282,6 +282,7 @@ export const settlements = sqliteTable(
     declaredAt: integer("declared_at").notNull(),
     acknowledgedAt: integer("acknowledged_at"), // a tick, never a gate
     deletedAt: integer("deleted_at"),
+    deletedBy: text("deleted_by").references(() => users.id), // any member may remove one, so say who did
   },
   (t) => [
     check("settlements_method_ck", sql`${t.method} IN ('upi', 'manual', 'forgiven')`),

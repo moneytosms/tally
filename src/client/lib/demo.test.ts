@@ -58,6 +58,49 @@ describe("demo api", () => {
     for (const l of await demoApi<LedgerSummary[]>("/api/ledgers")) expect(l.lastActivityAt).toBeGreaterThan(0);
   });
 
+  const balances = (id: string) => demoApi<LedgerBalances>(`/api/ledgers/${id}/balances`);
+  const nets = async (id: string) => (await balances(id)).positions.map((p) => p.net);
+
+  it("bulk settles the viewer's own legs, and each can be taken back", async () => {
+    const ledgers = await demoApi<LedgerSummary[]>("/api/ledgers");
+    const owing = ledgers.filter((l) => l.net < 0);
+    expect(owing.length).toBeGreaterThan(0);
+    const before = await nets(owing[0]!.id);
+
+    type Bulk = { total: number; settlements: Array<{ id: string; ledgerId: string; amount: number }> };
+    const bulk = () =>
+      demoApi<Bulk>("/api/settlements/bulk", { method: "POST", body: JSON.stringify({ method: "upi", note: null }) });
+    const res = await bulk();
+    expect(res.total).toBe(owing.reduce((a, l) => a - l.net, 0));
+    for (const l of await demoApi<LedgerSummary[]>("/api/ledgers")) {
+      expect(l.net).toBeGreaterThanOrEqual(0);
+      expect(sum(await balances(l.id))).toBe(0);
+    }
+    expect((await bulk()).total).toBe(0);
+
+    const mine = res.settlements.filter((s) => s.ledgerId === owing[0]!.id);
+    for (const s of mine) await demoApi(`/api/ledgers/${s.ledgerId}/settlements/${s.id}`, { method: "DELETE" });
+    expect(await nets(owing[0]!.id)).toEqual(before);
+    await expect(
+      demoApi(`/api/ledgers/${owing[0]!.id}/settlements/${mine[0]!.id}`, { method: "DELETE" }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("restores a deleted expense with its comments", async () => {
+    const path = "/api/ledgers/demo-goa/expenses";
+    const dinner = (await demoApi<Expense[]>(path)).find((e) => e.description === "Seafood dinner")!;
+    const before = await nets("demo-goa");
+    const comments = await demoApi(`${path}/${dinner.id}/comments`);
+
+    await demoApi(`${path}/${dinner.id}`, { method: "DELETE" });
+    expect(await nets("demo-goa")).not.toEqual(before);
+    expect(sum(await balances("demo-goa"))).toBe(0);
+
+    await demoApi(`${path}/${dinner.id}/undo`, { method: "POST" });
+    expect(await nets("demo-goa")).toEqual(before);
+    expect(await demoApi(`${path}/${dinner.id}/comments`)).toEqual(comments);
+  });
+
   it("refuses what demo does not support", async () => {
     await expect(demoApi("/api/admin/users/demo-asha/promote", { method: "POST" })).rejects.toMatchObject({
       code: "demo",

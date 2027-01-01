@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import {
-  Amount,
-  Badge,
   Button,
   Card,
   EmptyState,
@@ -11,10 +9,11 @@ import {
   IconButton,
   Input,
   SearchField,
+  SectionHeading,
   Select,
   Skeleton,
 } from "~/client/components/ui";
-import { focusRing } from "~/client/components/ui/focus";
+import { ExpenseRow } from "~/client/components/ExpenseRow";
 import { FilterSheet } from "~/client/components/FilterSheet";
 import { ExpenseSheet } from "~/client/components/ExpenseSheet";
 import {
@@ -27,7 +26,7 @@ import {
   type ExpenseFilters,
   type Member,
 } from "~/client/lib/queries";
-import { formatDate } from "~/client/lib/format";
+import { formatDate, formatRelative } from "~/client/lib/format";
 import { t } from "~/client/i18n";
 import { compareExpensesNewest } from "~/shared/expenseOrder";
 
@@ -45,6 +44,26 @@ const sortComparators: Record<ExpenseSort, (a: Expense, b: Expense) => number> =
 
 export function sortExpenses(expenses: Expense[], sort: ExpenseSort): Expense[] {
   return [...expenses].sort(sortComparators[sort]);
+}
+
+/** Runs of the same local calendar day, in the order given: expects a list already sorted by date. */
+export function groupByDay(expenses: Expense[]): { day: string; expenses: Expense[] }[] {
+  const groups: { day: string; expenses: Expense[] }[] = [];
+  for (const expense of expenses) {
+    const day = toDay(expense.paidAt);
+    const last = groups.at(-1);
+    if (last?.day === day) last.expenses.push(expense);
+    else groups.push({ day, expenses: [expense] });
+  }
+  return groups;
+}
+
+/** "Today", "Yesterday", else the full date. */
+export function dayHeading(ms: number, now: number = Date.now()): string {
+  const day = toDay(ms);
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  return day === toDay(now) || day === toDay(yesterday.getTime()) ? formatRelative(ms, now) : formatDate(ms);
 }
 
 // Days in the URL are local yyyy-mm-dd. `to` is end-of-day so the picked day is inclusive.
@@ -89,50 +108,6 @@ export function encodeExpenseParams(query: ExpenseQuery): URLSearchParams {
   if (query.from !== undefined) params.set("from", toDay(query.from));
   if (query.to !== undefined) params.set("to", toDay(query.to));
   return params;
-}
-
-function ExpenseRow({
-  expense,
-  payer,
-  myMemberId,
-  onSelect,
-}: {
-  expense: Expense;
-  payer: Member | undefined;
-  myMemberId?: string;
-  onSelect: (expense: Expense) => void;
-}) {
-  // A Refund is an Expense with a negative total. It must not read as an expense.
-  const isRefund = expense.total < 0;
-  const myShare = myMemberId ? expense.splits.find((s) => s.memberId === myMemberId) : undefined;
-  const who = t(isRefund ? "expense.refundedBy" : "expense.paidByName", { name: memberName(payer) });
-  return (
-    <Card interactive className="row-in mb-2">
-      {/* The button fills the card, padding included, so the whole row is the target. */}
-      <button
-        type="button"
-        onClick={() => onSelect(expense)}
-        className={`-mx-3.5 -my-3 flex w-[calc(100%+1.75rem)] items-center justify-between gap-2.5 rounded-[7px] px-3.5 py-3 text-left ${focusRing}`}
-      >
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-[15px] font-medium">{expense.description}</span>
-            {isRefund && <Badge>{t("expense.refund")}</Badge>}
-          </div>
-          <div className="truncate text-[13px]" style={{ color: "var(--ink-3)" }}>
-            {t("expense.rowMeta", { who, date: formatDate(expense.paidAt) })}
-          </div>
-        </div>
-        <div className="flex flex-none flex-col items-end gap-1">
-          <Amount paise={expense.total} label={t("expense.total")} tone="neutral" />
-          {/* A share is a slice of the total, not a balance. Rendering it as a
-              position made a solo expense claim "you owe" while the ledger header
-              said settled. */}
-          {myShare && <Amount paise={myShare.amount} label={t("expense.yourShare")} tone="neutral" />}
-        </div>
-      </button>
-    </Card>
-  );
 }
 
 export function LedgerDetail() {
@@ -226,6 +201,11 @@ export function LedgerDetail() {
       : []),
   ];
 
+  // Day headings only make sense when the list runs in date order.
+  const byDay = sort === "newest" || sort === "oldest";
+  const groups = byDay ? groupByDay(rows) : [{ day: "all", expenses: rows }];
+  const categoryById = new Map((categories.data ?? []).map((c) => [c.id, c]));
+
   return (
     <>
       {showToolbar && (
@@ -288,14 +268,25 @@ export function LedgerDetail() {
           <EmptyState title={t("empty.expenses")} body={t("empty.expensesBody")} />
         )
       ) : (
-        rows.map((e) => (
-          <ExpenseRow
-            key={e.id}
-            expense={e}
-            payer={byId.get(e.payerMemberId)}
-            myMemberId={myMemberId}
-            onSelect={(x) => setSelectedId(x.id)}
-          />
+        groups.map((group) => (
+          <Fragment key={group.day}>
+            {byDay && <SectionHeading>{dayHeading(group.expenses[0]!.paidAt)}</SectionHeading>}
+            <Card className="mb-2 p-0!">
+              <ul className="divide-y divide-[var(--line)]">
+                {group.expenses.map((e) => (
+                  <ExpenseRow
+                    key={e.id}
+                    expense={e}
+                    payer={byId.get(e.payerMemberId)}
+                    category={categoryById.get(e.categoryId ?? "")}
+                    myMemberId={myMemberId}
+                    showDate={!byDay}
+                    onSelect={(x) => setSelectedId(x.id)}
+                  />
+                ))}
+              </ul>
+            </Card>
+          </Fragment>
         ))
       )}
 
@@ -357,6 +348,8 @@ export function LedgerDetail() {
           members={members.data ?? []}
           open
           onOpenChange={(o) => !o && closeExpense()}
+          // Forget the id, or Undo would bring the row back with its sheet open.
+          onDeleted={() => setSelectedId((id) => (id === selected.id ? null : id))}
         />
       )}
     </>

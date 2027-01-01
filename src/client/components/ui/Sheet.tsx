@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { backStack } from "./backStack";
 import { focusRing } from "./focus";
 import { Icon } from "./Icon";
 import { t } from "~/client/i18n";
@@ -9,7 +10,7 @@ import { t } from "~/client/i18n";
 const CLOSE_MS = 180;
 const FOCUSABLE = "button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled)";
 
-/** Bottom sheet / modal. Escape and backdrop close it; focus moves in, Tab stays
+/** Bottom sheet / modal. Escape, backdrop and browser Back close it; focus moves in, Tab stays
  *  inside it, and focus returns to whatever opened it. The slide transitions are killed by the global
  *  prefers-reduced-motion rule in tokens.css. */
 export function Sheet({
@@ -75,6 +76,10 @@ export function Sheet({
     };
   }, [open]);
 
+  useEffect(() => {
+    if (open) return backStack?.add(() => onOpenChangeRef.current(false));
+  }, [open]);
+
   // Runs once the panel is in the DOM. A child's autofocus has already run by
   // then, so this only moves focus when nothing inside the panel has it yet.
   useEffect(() => {
@@ -109,7 +114,7 @@ export function Sheet({
         style={{ background: "var(--paper)", borderColor: "var(--line)" }}
       >
         <div
-          className="sticky top-0 flex items-center gap-3 border-b px-4 py-3"
+          className="sticky top-0 z-10 flex items-center gap-3 border-b px-4 py-3"
           style={{ background: "var(--paper)", borderColor: "var(--line)" }}
         >
           <h2 id={titleId} className="serif flex-1 text-[19px]">

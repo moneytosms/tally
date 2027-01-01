@@ -227,3 +227,14 @@ describe("<ExpenseForm> category chips", () => {
     expect(html).not.toContain(t("nl.exampleBare"));
   });
 });
+
+describe("<ExpenseForm> sticky footer", () => {
+  it("cancels <main>'s bottom padding on the edit screen only", () => {
+    const edit = renderEdit("exact", [{ memberId: "m_ada", amount: 40000, inputValue: 400_00 }]);
+    expect(edit).toContain("-bottom-22");
+    const add = renderForm(); // also what the Sheet renders
+    expect(add).toContain("sticky -mx-4");
+    expect(add).toContain("bottom-[env(safe-area-inset-bottom)]");
+    expect(add).not.toContain("-bottom-22");
+  });
+});

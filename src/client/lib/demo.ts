@@ -2,7 +2,7 @@
 // no account. Nothing persists and nothing leaves the tab - a refresh reseeds.
 // Balances are still DERIVED, by the real server/balances code over this data;
 // splits are resolved by the real resolveSplits. Never a hardcoded number.
-import type { ZodType } from "zod";
+import { z, type ZodType } from "zod";
 import { grossPairs, memberBreakdown, netPositions, trailFor, transferPlan } from "~/server/balances";
 import { t } from "~/client/i18n";
 import { uuidv7 } from "~/shared/id";
@@ -101,7 +101,11 @@ type State = {
   ledgers: DLedger[];
   members: DMember[];
   expenses: DExpense[];
+  /** Deleted expenses, kept so that Undo can put one back. */
+  deleted: DExpense[];
   settlements: DSettlement[];
+  /** Removed settlements, kept so that Activity can say so. */
+  removed: Array<DSettlement & { deletedAt: number }>;
   comments: DComment[];
   categories: Category[];
 };
@@ -139,7 +143,9 @@ function seed(): State {
     ledgers: [],
     members: [],
     expenses: [],
+    deleted: [],
     settlements: [],
+    removed: [],
     comments: [],
     categories: [
       ["c-food", "Food", "🍽️"],
@@ -348,7 +354,20 @@ function activity(ledgerIds: string[], withLedger: boolean): ActivityEvent[] {
         expenseId: e.id,
         ...extra,
       });
-    for (const s of S.settlements.filter((x) => x.ledgerId === l))
+    for (const s of S.removed.filter((x) => x.ledgerId === l))
+      out.push({
+        id: `r-${s.id}`,
+        kind: "removed",
+        at: s.deletedAt,
+        actorName: S.me.displayName,
+        description: null,
+        amount: s.amount,
+        fromName: name(l, s.fromMemberId),
+        toName: name(l, s.toMemberId),
+        expenseId: null,
+        ...extra,
+      });
+    for (const s of [...S.settlements, ...S.removed].filter((x) => x.ledgerId === l))
       out.push({
         id: `a-${s.id}`,
         kind: s.method === "forgiven" ? "forgave" : "settled",
@@ -374,6 +393,12 @@ function parse<T>(schema: ZodType<T>, body: unknown): T {
 }
 
 const ok = { ok: true } as const;
+
+const bulkSchema = z.object({
+  toUserId: z.string().min(1).optional(),
+  method: z.enum(["upi", "manual", "forgiven"]),
+  note: z.string().nullable().default(null),
+});
 
 function handle(path: string, init?: RequestInit): unknown {
   const method = init?.method ?? "GET";
@@ -485,7 +510,9 @@ function handle(path: string, init?: RequestInit): unknown {
       S.ledgers = S.ledgers.filter((x) => x !== l);
       S.members = S.members.filter((x) => x.ledgerId !== l.id);
       S.expenses = S.expenses.filter((x) => x.ledgerId !== l.id);
+      S.deleted = S.deleted.filter((x) => x.ledgerId !== l.id);
       S.settlements = S.settlements.filter((x) => x.ledgerId !== l.id);
+      S.removed = S.removed.filter((x) => x.ledgerId !== l.id);
       return ok;
     }
     return summary(l);
@@ -570,8 +597,9 @@ function handle(path: string, init?: RequestInit): unknown {
     const e = S.expenses.find((x) => x.id === g(3) && x.ledgerId === g(2));
     if (!e) throw new ApiError(404, "not found", "not_found");
     if (g(1) === "DELETE") {
+      // Comments stay: they are only reachable through the expense, and undo brings them back.
       S.expenses = S.expenses.filter((x) => x !== e);
-      S.comments = S.comments.filter((c) => c.expenseId !== e.id);
+      S.deleted.push(e);
       return { id: e.id };
     }
     const b = parse(createExpenseSchema, body);
@@ -585,6 +613,14 @@ function handle(path: string, init?: RequestInit): unknown {
       mode: b.mode,
       splits: resolve(S, e.ledgerId, b),
     });
+    return e;
+  }
+  // Demo keeps no revisions, so undo only reverses a delete.
+  if (hit(/^POST \/ledgers\/([^/]+)\/expenses\/([^/]+)\/undo$/)) {
+    const e = S.deleted.find((x) => x.id === g(2) && x.ledgerId === g(1));
+    if (!e) throw new ApiError(404, "not found", "not_found");
+    S.deleted = S.deleted.filter((x) => x !== e);
+    S.expenses.push(e);
     return e;
   }
   if (hit(/^GET \/ledgers\/([^/]+)\/expenses\/([^/]+)\/revisions$/)) return [];
@@ -652,6 +688,50 @@ function handle(path: string, init?: RequestInit): unknown {
     const s: DSettlement = { id: uuidv7(), ledgerId: l, ...b, declaredAt: Date.now() };
     S.settlements.push(s);
     return { id: s.id };
+  }
+  if (hit(/^DELETE \/ledgers\/([^/]+)\/settlements\/([^/]+)$/)) {
+    const row = S.settlements.find((x) => x.id === g(2) && x.ledgerId === g(1));
+    if (!row) throw new ApiError(404, "not found", "not_found");
+    const deletedAt = Date.now();
+    S.settlements = S.settlements.filter((x) => x !== row);
+    S.removed.push({ ...row, deletedAt });
+    return { id: row.id, deletedAt };
+  }
+  // Mirrors the server: one settlement per ledger for each leg the viewer owes.
+  if (key === "POST /settlements/bulk") {
+    const b = parse(bulkSchema, body);
+    const settlements: Array<{ id: string; ledgerId: string; toMemberId: string; amount: Paise }> = [];
+    const skipped: Array<{
+      ledgerId: string;
+      memberId: string;
+      guestName: string | null;
+      amount: Paise;
+      reason: "guest";
+    }> = [];
+    for (const l of S.ledgers) {
+      const v = viewer(l.id);
+      if (!v || l.archivedAt !== null) continue;
+      for (const tr of transferPlan(posOf(l.id))) {
+        if (tr.fromMemberId !== v.id) continue;
+        const payee = live(l.id).find((x) => x.id === tr.toMemberId);
+        if (b.toUserId && payee?.userId !== b.toUserId) continue;
+        if (!payee?.userId) {
+          const guestName = payee?.guestName ?? null;
+          skipped.push({
+            ledgerId: l.id,
+            memberId: tr.toMemberId,
+            guestName,
+            amount: tr.amount,
+            reason: "guest",
+          });
+          continue;
+        }
+        const s = { id: uuidv7(), ledgerId: l.id, toMemberId: payee.id, amount: tr.amount };
+        S.settlements.push({ ...s, fromMemberId: v.id, method: b.method, note: b.note, declaredAt: Date.now() });
+        settlements.push(s);
+      }
+    }
+    return { total: settlements.reduce((a, s) => a + s.amount, 0), settlements, skipped };
   }
   if (key === "GET /balances") {
     // Same rule as the server: each ledger contributes the leg of its own

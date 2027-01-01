@@ -4,8 +4,10 @@
 // does this list account for the whole payment, or does the disclaimer belong?
 //
 // Amounts are paise, written as integers with the rupee value in a comment.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { fullyExplained, trailNet } from "./WhyTrail";
+import { WhyTrail, fullyExplained, trailNet } from "./WhyTrail";
 import type { TrailRow } from "~/client/lib/queries";
 
 const expense = (amount: number, at = 1): TrailRow => ({
@@ -59,5 +61,23 @@ describe("fullyExplained", () => {
 
   it("is false for an empty trail - there is nothing to be explained by", () => {
     expect(fullyExplained([], 0)).toBe(false);
+  });
+});
+
+describe("WhyTrail", () => {
+  const render = (open?: boolean) =>
+    renderToStaticMarkup(
+      createElement(WhyTrail, { fromName: "Ravi", toName: "Asha", amount: 0, trail: [], label: "Why?", open }),
+    );
+
+  it("is a closed disclosure by default, named for its two people", () => {
+    expect(render()).toContain('aria-expanded="false"');
+    expect(render()).toContain('hidden=""');
+    expect(render()).toContain("Ravi pays Asha");
+  });
+
+  it("shows the trail when the caller holds it open", () => {
+    expect(render(true)).toContain('aria-expanded="true"');
+    expect(render(true)).not.toContain('hidden=""');
   });
 });

@@ -7,13 +7,17 @@ import { focusRing } from "./focus";
 import { Icon } from "./Icon";
 
 type ToastKind = "error" | "success";
-type ToastEntry = { id: string; kind: ToastKind; message: string; leaving?: boolean };
+/** One follow-up, e.g. Undo. Running it dismisses the toast. */
+export type ToastAction = { label: string; onClick: () => void };
+type ToastEntry = { id: string; kind: ToastKind; message: string; action?: ToastAction; leaving?: boolean };
 
 let toasts: ToastEntry[] = [];
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
 
 const DISMISS_MS = 5000;
+// Long enough to notice the mistake and reach for Undo.
+const ACTION_DISMISS_MS = 10_000;
 // Matches --dur-fast in tokens.css: the toast stays mounted for its exit animation.
 const EXIT_MS = 150;
 
@@ -31,11 +35,11 @@ function dismiss(id: string) {
 /** Pushed from anywhere - the mutation default handler in `lib/queries.ts`,
  *  or a component that wants to say something succeeded. Auto-dismisses so a
  *  string of failures doesn't wallpaper the screen. */
-export function pushToast(message: string, kind: ToastKind = "error") {
+export function pushToast(message: string, kind: ToastKind = "error", action?: ToastAction) {
   const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  toasts = [...toasts, { id, kind, message }];
+  toasts = [...toasts, { id, kind, message, action }];
   notify();
-  setTimeout(() => dismiss(id), DISMISS_MS);
+  setTimeout(() => dismiss(id), action ? ACTION_DISMISS_MS : DISMISS_MS);
 }
 
 const subscribe = (cb: () => void) => {
@@ -69,6 +73,18 @@ export function ToastViewport() {
           }
         >
           <span className="flex-1">{toast.message}</span>
+          {toast.action && (
+            <button
+              type="button"
+              onClick={() => {
+                toast.action?.onClick();
+                dismiss(toast.id);
+              }}
+              className={`min-h-11 shrink-0 rounded-[5px] px-1.5 text-[14px] font-semibold underline underline-offset-4 ${focusRing}`}
+            >
+              {toast.action.label}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => dismiss(toast.id)}

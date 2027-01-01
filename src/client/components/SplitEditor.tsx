@@ -6,8 +6,9 @@
 // The rupee-string parsers live here too because this is the module that owns the
 // money input path. ExpenseForm and SettleUp import them (a separate lib file
 // isn't mine to add, and a cycle back through ExpenseForm would be worse).
-import { resolveSplits, type SplitMode } from "~/shared/money";
+import { formatPaise, resolveSplits, type SplitMode } from "~/shared/money";
 import { Amount, Avatar, Card, Field, Input, Segmented } from "~/client/components/ui";
+import { useOnline } from "~/client/lib/queries";
 import { t } from "~/client/i18n";
 
 export type SplitParticipant = { memberId: string; name: string };
@@ -62,10 +63,53 @@ export type PreviewInput = {
   raw: Record<string, string>;
 };
 
+/** What is wrong with the per-person entries, before the maths is asked. Blank
+ *  (and, in exact, 0) means "not filled in yet", which is not a mistake: there is
+ *  no zero share, so nothing here ever turns one into a saved split. */
+function entryProblem({ total, mode, participants, raw }: PreviewInput): string | null {
+  if (mode === "equal" || total === 0) return null;
+  const missing: string[] = [];
+  let entered = 0;
+  let opposite = false;
+  for (const p of participants) {
+    const text = (raw[p.memberId] ?? "").trim();
+    if (!text) {
+      missing.push(p.name);
+    } else if (mode === "exact") {
+      const paise = rupeesToPaise(text);
+      if (paise === null) return t("expense.error.exactFormat");
+      if (paise * Math.sign(total) < 0) opposite = true;
+      if (paise === 0) missing.push(p.name);
+      entered += paise;
+    } else {
+      if (/^[-−]/.test(text)) return t("expense.error.negative");
+      if (!/^\d+$/.test(text)) return t("expense.error.numbers");
+      if (Number(text) === 0) return t("expense.error.positiveValue");
+      entered += Number(text);
+    }
+  }
+  // An entry against the total's sign is usually a slip, but the split is valid if it still adds up.
+  if (opposite && (missing.length > 0 || entered !== total))
+    return t(total < 0 ? "expense.error.refundSign" : "expense.error.negative");
+  if (missing.length === 0) return null;
+  // Already adds up, so the empty ones are meant to get nothing: say who to take out.
+  const target = mode === "exact" ? total : mode === "percent" ? 100 : null;
+  return entered === target
+    ? t("expense.error.leaveOut", { names: missing.join(", ") })
+    : t("expense.error.incomplete");
+}
+
+/** Problems that mean "keep typing", not "that is wrong". They block submit and
+ *  are named beside it, but draw no red on the split itself; for the two sums the
+ *  left/over line below the rows already gives the figure. */
+const unfinished = ["expense.error.incomplete", "expense.error.exactSum", "expense.error.percentSum"];
+
 /** The single source of truth for "is this expense saveable, and what will it store".
  *  ExpenseForm calls it to gate submit; SplitEditor calls it to draw the preview. */
 export function preview(input: PreviewInput): { splits: number[] } | { error: string } {
   const { total, mode, payerIndex, participants, raw } = input;
+  const problem = participants.length > 0 ? entryProblem(input) : null;
+  if (problem) return { error: problem };
   try {
     return {
       splits: resolveSplits({
@@ -161,7 +205,14 @@ export function SplitEditor({
   const result = preview({ total, mode, payerIndex, participants, raw });
   const splits = "splits" in result ? result.splits : undefined;
   // A blank amount is not a split error - the amount field says that itself.
-  const error = total !== 0 && "error" in result ? result.error : undefined;
+  const error =
+    total !== 0 && "error" in result && !unfinished.some((key) => t(key) === result.error) ? result.error : undefined;
+  const online = useOnline();
+  // Before there is an amount, there is nothing for rupee entries to be over.
+  const left = remainingToAllocate({ total, mode, payerIndex, participants, raw });
+  const remaining = left && (left.unit === "percent" || total !== 0) ? left : null;
+  // A refund counts downwards, so "over" is past the total on its own side of zero.
+  const over = remaining !== null && remaining.amount * (remaining.unit === "paise" ? Math.sign(total) : 1) < 0;
   const isRefund = total < 0;
   const unit = t(`expense.value.${mode}`);
   // "Equal" is the mode; "even" is whether it actually came out that way.
@@ -244,6 +295,22 @@ export function SplitEditor({
       {!evenSplit && !equalPending && (
         <p className="mt-1.5 text-[13px]" style={{ color: "var(--ink-3)" }}>
           {t("expense.remainderNote")}
+        </p>
+      )}
+
+      {/* Display-only: submit is gated by `preview` (issue #37). Disappears the
+          instant allocation matches the total. */}
+      {remaining && (
+        <p role="status" className="mt-1.5 text-[13px]" style={{ color: over ? "var(--clay)" : "var(--ink-2)" }}>
+          {/* Offline: the word, never the number (SPEC §10). */}
+          {online
+            ? t(over ? "expense.overAllocated" : "expense.remainingToAllocate", {
+                amount:
+                  remaining.unit === "percent"
+                    ? `${Math.abs(remaining.amount)}%`
+                    : formatPaise(Math.abs(remaining.amount)),
+              })
+            : t(over ? "expense.overAllocatedOffline" : "expense.remainingOffline")}
         </p>
       )}
     </section>

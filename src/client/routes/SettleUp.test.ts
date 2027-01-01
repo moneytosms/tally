@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activeTransfer,
+  groupTransfers,
   memberLine,
   netSum,
   pairKey,
@@ -109,6 +110,23 @@ describe("sortTransfers", () => {
       { fromMemberId: "m_asha", toMemberId: "m_ravi" },
     ];
     expect(sortTransfers(rows, "m_meera").map((r) => r.fromMemberId)).toEqual(["m_meera", "m_ravi", "m_asha"]);
+  });
+});
+
+describe("groupTransfers", () => {
+  const rows = [
+    { fromMemberId: "m_ravi", toMemberId: "m_asha" },
+    { fromMemberId: "m_karthik", toMemberId: "m_meera" },
+    { fromMemberId: "m_meera", toMemberId: "m_asha" },
+  ];
+
+  it("puts what the viewer pays before what comes to them, and the rest apart", () => {
+    expect(groupTransfers(rows, "m_meera")).toEqual({ mine: [rows[2], rows[1]], others: [rows[0]] });
+  });
+
+  it("has nothing of the viewer's when no payment involves them", () => {
+    expect(groupTransfers(rows, "m_sam")).toEqual({ mine: [], others: rows });
+    expect(groupTransfers(rows)).toEqual({ mine: [], others: rows });
   });
 });
 

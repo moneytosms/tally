@@ -5,6 +5,7 @@ import expensesRouter from "~/server/routes/expenses";
 import settlementsRouter from "~/server/routes/settlements";
 import { netPositions } from "~/server/balances";
 import { type Harness, mount, NOW, req, setup } from "~/server/routes/_test-harness";
+import { SESSION_COOKIE, createSession } from "~/server/auth/session";
 
 let h: Harness;
 let app: ReturnType<typeof mount>;
@@ -400,6 +401,7 @@ describe("bulk settle: departed members, unresolvable legs, double submit", () =
         declared_at: declaredAt,
         acknowledged_at: null,
         deleted_at: null,
+        deleted_by: null,
       },
     ]);
   });
@@ -432,5 +434,75 @@ describe("single settle and members who have left", () => {
     await adaOwesBob();
     h.sql.prepare("UPDATE ledger_members SET deleted_at = ? WHERE id = 'm_bob'").run(NOW);
     expect((await settle("L1", { fromMemberId: "m_ada", toMemberId: "m_bob", amount: 5_000 })).status).toBe(400);
+  });
+});
+
+describe("DELETE /ledgers/:ledgerId/settlements/:settlementId", () => {
+  const remove = (ledgerId: string, id: string, as: Harness = h) =>
+    app.request(req(as, `/api/ledgers/${ledgerId}/settlements/${id}`, { method: "DELETE" }));
+
+  /** Ada owes Bob ₹50.00 and has declared it paid; returns the settlement id. */
+  const settled = async () => {
+    await adaOwesBob();
+    const res = await settle("L1", { fromMemberId: "m_ada", toMemberId: "m_bob", amount: 5_000 });
+    return ((await res.json()) as { id: string }).id;
+  };
+
+  const signIn = async (userId: string): Promise<Harness> => ({
+    ...h,
+    cookie: `${SESSION_COOKIE}=${await createSession(h.db, userId, Date.now())}`,
+  });
+
+  it("puts the balances back where they were, once only", async () => {
+    await adaOwesBob();
+    const before = await positions("L1");
+    const res = await settle("L1", { fromMemberId: "m_ada", toMemberId: "m_bob", amount: 5_000 });
+    const { id } = (await res.json()) as { id: string };
+
+    const removed = await remove("L1", id);
+    expect(removed.status).toBe(200);
+    expect(await removed.json()).toEqual({ id, deletedAt: expect.any(Number) });
+    expect(await positions("L1")).toEqual(before);
+    expect(await h.db.listSettlements("L1")).toHaveLength(0);
+    expect((await remove("L1", id)).status).toBe(404);
+  });
+
+  it("lets any member remove it, not only the one who declared it", async () => {
+    const id = await settled();
+    expect((await remove("L1", id, await signIn("u_bob"))).status).toBe(200);
+  });
+
+  it("refuses a non-member", async () => {
+    const id = await settled();
+    const res = await remove("L1", id, await signIn("u_cy"));
+    expect([403, 404]).toContain(res.status);
+    expect(await h.db.listSettlements("L1")).toHaveLength(1);
+  });
+
+  it("404s an id from another ledger", async () => {
+    const id = await settled();
+    expect((await remove("L2", id)).status).toBe(404);
+    expect(await h.db.listSettlements("L1")).toHaveLength(1);
+  });
+
+  it("refuses on an archived ledger", async () => {
+    const id = await settled();
+    h.sql.prepare("UPDATE ledgers SET archived_at = ? WHERE id = 'L1'").run(NOW);
+    expect((await remove("L1", id)).status).toBe(409);
+    expect(await h.db.listSettlements("L1")).toHaveLength(1);
+  });
+
+  it("does not let the removed row block an immediate bulk settle", async () => {
+    await adaOwesBob();
+    const bulk = async () => {
+      const res = await app.request(
+        req(h, "/api/settlements/bulk", { method: "POST", json: { method: "upi", note: null } }),
+      );
+      return (await res.json()) as { total: number; settlements: Array<{ id: string }> };
+    };
+    const first = await bulk();
+    await remove("L1", first.settlements[0]!.id);
+    expect((await bulk()).total).toBe(5_000); // ₹50.00, written again within the 60 s guard window
+    expect((await positions("L1")).get("m_ada")).toBe(0);
   });
 });

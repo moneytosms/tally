@@ -25,6 +25,11 @@
   --clay-wash: #f2e4dd;
   --ochre: #b08344; /* third earth, charts */
 
+  /* A balance's own colours, separate from the accent: a theme may make moss crimson,
+     but owed must still read green and owe red. */
+  --owed: #4a6144; /* a shade under moss: text needs 4.5:1 on sunk paper */
+  --owe: var(--clay);
+
   /* ledger identity, keyed by stored value. Not semantic: never owed/owe. Hues are
      chosen apart from moss, clay and ochre in every theme (see DESIGN.md). */
   --ledger-moss: #1f7a72; /* teal */
@@ -117,6 +122,7 @@
     --clay: #c9836a;
     --clay-wash: #2c211c;
     --ochre: #c99f63;
+    --owed: var(--moss);
 
     --ledger-moss: #5fc1b3;
     --ledger-moss-wash: #304b43;
@@ -156,6 +162,7 @@
   --clay: #c9836a;
   --clay-wash: #2c211c;
   --ochre: #c99f63;
+  --owed: var(--moss);
 
   --ledger-moss: #5fc1b3;
   --ledger-moss-wash: #304b43;
@@ -174,8 +181,8 @@
   --grain-blend: screen;
 }
 
-/* Blush paper, plum ink. Rose takes the moss role, a muted teal the clay role -
-   and the two are held ~1.4x apart in luminance, not just hue. */
+/* Blush paper, plum ink. Rose takes the moss role; clay is a rust well away from
+   it. Owed stays green, darker than the rust so the pair separates in greyscale. */
 [data-theme="sakura"] {
   color-scheme: light;
   --paper: #fbf2f4;
@@ -192,9 +199,10 @@
   --moss: #96284f;
   --moss-2: #7a1f40;
   --moss-wash: #f8e3ea;
-  --clay: #476f62;
-  --clay-wash: #e3ece8;
+  --clay: #ad4a14;
+  --clay-wash: #f8e8df;
   --ochre: #9c6b3f;
+  --owed: #2a6337;
 
   --ledger-moss: #0f8a84;
   --ledger-moss-wash: #d9e8e8;
@@ -233,6 +241,7 @@
   --clay: #b1442b;
   --clay-wash: #f6e5df;
   --ochre: #8a6a2e;
+  --owed: #22603a;
 
   --ledger-moss: #1f9a8f;
   --ledger-moss-wash: #d8eded;
@@ -272,6 +281,8 @@
   --clay: #bc7290;
   --clay-wash: #2a1c24;
   --ochre: #c2a06e;
+  --owed: #8fd09b;
+  --owe: #e0776c;
 
   --ledger-moss: #4fc7b6;
   --ledger-moss-wash: #2a464e;
@@ -290,10 +301,8 @@
   --grain-blend: screen;
 }
 
-/* Dark, warm ember. The third dark palette, and the one that inverts the
-   semantic pair the way "sakura" does in the light set: amber carries moss,
-   a muted teal carries clay. Amber sits well above the teal in luminance, so
-   the pair still separates in greyscale rather than by hue alone. */
+/* Dark, warm ember. The third dark palette: amber carries moss, a rust red carries
+   clay. Owed is a light green, well above the rust in luminance. */
 [data-theme="ember"] {
   color-scheme: dark;
   --paper: #17120f;
@@ -310,9 +319,10 @@
   --moss: #e0a355;
   --moss-2: #eab873;
   --moss-wash: #2a1f14;
-  --clay: #6f9c95;
-  --clay-wash: #1a2624;
+  --clay: #e06c55;
+  --clay-wash: #2e1a15;
   --ochre: #c98b5e;
+  --owed: #93cf8c;
 
   --ledger-moss: #3fc9b4;
   --ledger-moss-wash: #27463e;
@@ -638,6 +648,9 @@ textarea {
     --moss: #3d5233;
     --moss-2: #2d3d26;
     --clay: #7a3f28;
+    /* set outright: --owed/--owe were already resolved on the root from the screen theme */
+    --owed: #2d3d26;
+    --owe: #7a3f28;
     background: #fff !important;
     color: #111 !important;
   }

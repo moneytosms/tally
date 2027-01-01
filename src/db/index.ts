@@ -508,11 +508,11 @@ export function createDb(d1: D1Database) {
     // shortcut: 60 s identical-row window guards double submit, use an idempotency key if bulk settle ever needs exact-once
     // drizzle emits an explicit column list from schema key order, so the SELECT must
     // match it positionally: id, ledger_id, from_member_id, to_member_id, amount, currency,
-    // method, note, declared_by, declared_at, acknowledged_at, deleted_at.
+    // method, note, declared_by, declared_at, acknowledged_at, deleted_at, deleted_by.
     // drizzle's d1 batch cannot take a bare db.run with params.
     insertSettlementOnce: (v: Insert<typeof t.settlements>) =>
       db.insert(t.settlements)
-        .select(raw`SELECT ${v.id}, ${v.ledgerId}, ${v.fromMemberId}, ${v.toMemberId}, ${v.amount}, 'INR', ${v.method}, ${v.note}, ${v.declaredBy}, ${v.declaredAt}, NULL, NULL
+        .select(raw`SELECT ${v.id}, ${v.ledgerId}, ${v.fromMemberId}, ${v.toMemberId}, ${v.amount}, 'INR', ${v.method}, ${v.note}, ${v.declaredBy}, ${v.declaredAt}, NULL, NULL, NULL
         WHERE NOT EXISTS (
           SELECT 1 FROM settlements
           WHERE ledger_id = ${v.ledgerId} AND from_member_id = ${v.fromMemberId} AND to_member_id = ${v.toMemberId}
@@ -524,10 +524,10 @@ export function createDb(d1: D1Database) {
         .update(t.settlements)
         .set({ acknowledgedAt: at })
         .where(and(eq(t.settlements.id, id), isNull(t.settlements.deletedAt))),
-    softDeleteSettlement: (id: string, at: number) =>
+    softDeleteSettlement: (id: string, at: number, by: string) =>
       db
         .update(t.settlements)
-        .set({ deletedAt: at })
+        .set({ deletedAt: at, deletedBy: by })
         .where(and(eq(t.settlements.id, id), isNull(t.settlements.deletedAt))),
 
     // ---- categories ------------------------------------------------------
@@ -557,6 +557,14 @@ export function createDb(d1: D1Database) {
     /** Includes soft-deleted expenses. Never feed this to a balance. */
     async listExpensesForActivity(ledgerId: string) {
       return db.select().from(t.expenses).where(eq(t.expenses.ledgerId, ledgerId)).orderBy(desc(t.expenses.createdAt));
+    },
+    /** Includes removed settlements. Never feed this to a balance. */
+    async listSettlementsForActivity(ledgerId: string) {
+      return db
+        .select()
+        .from(t.settlements)
+        .where(eq(t.settlements.ledgerId, ledgerId))
+        .orderBy(desc(t.settlements.declaredAt));
     },
     /** Includes members who have left. Never feed this to a balance. */
     async listMembersForActivity(ledgerId: string) {

@@ -219,7 +219,7 @@ export type Series = {
  *  the phrasing is the client's job, so no English crosses the wire. */
 export type ActivityEvent = {
   id: string;
-  kind: "added" | "edited" | "deleted" | "settled" | "forgave" | "commented" | "joined" | "left";
+  kind: "added" | "edited" | "deleted" | "settled" | "forgave" | "removed" | "commented" | "joined" | "left";
   at: number;
   actorName: string | null;
   description: string | null;
@@ -664,6 +664,16 @@ export function useCreateSettlement(ledgerId: string) {
       qc.invalidateQueries({ queryKey: qk.crossLedger });
       qc.invalidateQueries({ queryKey: qk.recentActivity });
     },
+  });
+}
+
+/** Takes back a recorded settlement. Any member may, as with expenses (ADR 0005). */
+export function useDeleteSettlement(ledgerId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (settlementId: string) =>
+      api<{ id: string }>(`/api/ledgers/${ledgerId}/settlements/${settlementId}`, { method: "DELETE" }),
+    onSettled: () => invalidateLedger(qc, ledgerId),
   });
 }
 

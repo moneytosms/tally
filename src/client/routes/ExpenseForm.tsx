@@ -15,7 +15,6 @@ import {
   SplitEditor,
   paiseToRupeeString,
   preview,
-  remainingToAllocate,
   rupeesToPaise,
   splitValues,
   type SplitParticipant,
@@ -33,7 +32,7 @@ import {
 } from "~/client/lib/queries";
 import { ApiError } from "~/client/lib/api";
 import { t } from "~/client/i18n";
-import { formatPaise, type Paise, type SplitMode } from "~/shared/money";
+import { type Paise, type SplitMode } from "~/shared/money";
 
 /** A stored expense as the editor needs it: the wire carries each split's raw
  *  `inputValue` so the form reopens exactly as the user left it. Splits are
@@ -149,7 +148,6 @@ export default function ExpenseForm({
   const total = rupeesToPaise(amountRaw);
   const payerIndex = participants.findIndex((p) => p.memberId === payerId);
   const result = preview({ total: total ?? 0, mode, payerIndex, participants, raw });
-  const remaining = remainingToAllocate({ total: total ?? 0, mode, payerIndex, participants, raw });
   const blocked = !description.trim() || !date || total === null || total === 0 || "error" in result || save.isPending;
   // Why the submit is disabled, said in words above it. Empty while saving.
   const reason = save.isPending
@@ -353,26 +351,6 @@ export default function ExpenseForm({
         }}
       />
 
-      {/* Display-only: does not gate save (issue #37) - `blocked` above still owns
-          that via `result`. Disappears the instant allocation matches the total. */}
-      {remaining && (
-        <p
-          role="status"
-          className="mb-3 text-[13px]"
-          style={{ color: remaining.amount < 0 ? "var(--clay)" : "var(--ink-2)" }}
-        >
-          {/* Offline: the word, never the number (SPEC §10). */}
-          {online
-            ? t(remaining.amount < 0 ? "expense.overAllocated" : "expense.remainingToAllocate", {
-                amount:
-                  remaining.unit === "percent"
-                    ? `${Math.abs(remaining.amount)}%`
-                    : formatPaise(Math.abs(remaining.amount)),
-              })
-            : t(remaining.amount < 0 ? "expense.overAllocatedOffline" : "expense.remainingOffline")}
-        </p>
-      )}
-
       {/* Date and notes are right nearly every time - today, nothing to add.
           Category moved out to a chip row above (SPEC §10); these two stay
           behind one tap since they cost nothing there. The collapsed toggle
@@ -420,9 +398,16 @@ export default function ExpenseForm({
       {/* Sticky: this form is taller than a phone screen, and a Save button below
           the fold from the moment the sheet opens is a Save button nobody finds. */}
       {/* The inset is applied by the sticky offset, not as padding: inside a Sheet the
-          Sheet body already pads the bottom, and padding here as well would double it. */}
+          Sheet body already pads the bottom, and padding here as well would double it.
+          Editing is a full screen inside <main>, whose bottom padding (App.tsx: pb-22,
+          md:pb-5) would hold the footer that far above the tab bar, so the offset cancels
+          it. The safe area is the tab bar's job there until md, where the bar is gone. */}
       <div
-        className="sticky bottom-[env(safe-area-inset-bottom)] -mx-4 px-4 pt-2 pb-2 after:absolute after:inset-x-0 after:top-full after:h-[env(safe-area-inset-bottom)] after:content-['']"
+        className={`sticky -mx-4 px-4 pt-2 pb-2 after:absolute after:inset-x-0 after:top-full after:h-[env(safe-area-inset-bottom)] after:content-[''] ${
+          expense
+            ? "-bottom-22 md:bottom-[calc(env(safe-area-inset-bottom)_-_20px)]"
+            : "bottom-[env(safe-area-inset-bottom)]"
+        }`}
         style={{ background: "var(--paper)" }}
       >
         {reason && (

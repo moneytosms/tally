@@ -25,6 +25,12 @@ export function sentence(e: ActivityEvent): string {
         from: e.fromName ?? t("member.unknown"),
         to: e.toName ?? t("member.unknown"),
       });
+    case "removed":
+      return t("activity.removed", {
+        name,
+        from: e.fromName ?? t("member.unknown"),
+        to: e.toName ?? t("member.unknown"),
+      });
     case "joined":
     case "left":
       return t(`activity.${e.kind}`, { name });
@@ -41,6 +47,7 @@ const dotColour: Record<ActivityEvent["kind"], string> = {
   deleted: "var(--clay)",
   settled: "var(--moss)",
   forgave: "var(--clay)",
+  removed: "var(--clay)",
   commented: "var(--ink-3)",
   joined: "var(--moss)",
   left: "var(--ink-3)",
