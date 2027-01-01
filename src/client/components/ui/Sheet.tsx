@@ -114,7 +114,7 @@ export function Sheet({
         style={{ background: "var(--paper)", borderColor: "var(--line)" }}
       >
         <div
-          className="sticky top-0 flex items-center gap-3 border-b px-4 py-3"
+          className="sticky top-0 z-10 flex items-center gap-3 border-b px-4 py-3"
           style={{ background: "var(--paper)", borderColor: "var(--line)" }}
         >
           <h2 id={titleId} className="serif flex-1 text-[19px]">
