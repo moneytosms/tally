@@ -325,6 +325,22 @@
     "noNote": "no note",
     "splitEvenly": "Split evenly"
   },
+  "expenseRow": {
+    "youPaid": "You paid",
+    "paid": "{name} paid",
+    "youReceived": "You received",
+    "received": "{name} received",
+    "lent": "You lent",
+    "borrowed": "You borrowed",
+    "getBack": "You get back",
+    "giveBack": "You give back",
+    "onlyYou": "Just you",
+    "noShare": "No share",
+    "notInvolved": "Not involved",
+    "saving": "Saving…",
+    "effect": "this expense",
+    "category": "Category: {name}"
+  },
   "balances": {
     "overall": "overall",
     "settleAcross": "Settle across ledgers",

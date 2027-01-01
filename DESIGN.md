@@ -258,6 +258,11 @@ Gently squared corners at a single base radius (7px) for buttons, cards, tabs an
 - **Tappable rows** (`row-press`): the border lifts to `line-2` on hover (pointer devices only) and the row scales to 0.985 on press. A row that leads somewhere is one link, with a `forward` chevron and a short `ink-2` hint, not a row plus a repeated button.
 - **Ledger accent:** a 10px swatch (3px radius) before the ledger's name, in the ledger's `--ledger-*` colour. Identity tile: `LedgerMark`.
 
+### Expense rows
+
+- One card per local day under a section heading ("Today", "Yesterday", else the date), rows divided by 1px `line`. Amount sorts have no headings: one card, with the date in each row.
+- Each row is one button: category tile (emoji on `paper-sunk`), description over "who paid + total", and on the right this expense's effect on the viewer ("You lent", "You borrowed", signed and coloured). It is never worded as a balance. "Just you", "Not involved" and "Saving…" show no amount.
+
 ### Inputs / Fields
 
 - **Style:** sunken paper, 1px `line-2` border, 6px radius, 44px tall, 16px text. The label always sits above the field (13px, `ink-3`) and is never replaced by a placeholder. A rupee input has a fixed ₹ prefix inside it.
