@@ -336,6 +336,13 @@ function SeriesForm({ ledgerId, editing, onDone }: { ledgerId: string; editing: 
         {failure}
       </p>
 
+      {/* The split draws no red while it is merely unfinished, so say here why Save is off. */}
+      {total !== null && total !== 0 && "error" in result && (
+        <p className="mb-2 text-[13px]" style={{ color: "var(--ink-2)" }}>
+          {result.error}
+        </p>
+      )}
+
       <Button type="submit" disabled={blocked} isLoading={save.isPending} block>
         {t("action.save")}
       </Button>

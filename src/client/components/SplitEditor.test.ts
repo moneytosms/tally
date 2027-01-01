@@ -92,8 +92,23 @@ describe("preview", () => {
   });
 
   it("treats a blank or unparseable value as an error, never as zero", () => {
-    expect(run("exact", { a: "33.34", b: "", c: "33.33" })).toEqual({ error: t("expense.error.numbers") });
+    expect(run("exact", { a: "33.34", b: "", c: "33.33" })).toEqual({ error: t("expense.error.incomplete") });
     expect(run("shares", { a: "1", b: "two", c: "1" })).toEqual({ error: t("expense.error.numbers") });
+  });
+
+  it("says who to leave out when the rest already adds up, and saves no zero split", () => {
+    const leaveOut = { error: t("expense.error.leaveOut", { names: "Cy" }) };
+    expect(run("exact", { a: "50", b: "50" })).toEqual(leaveOut);
+    expect(run("exact", { a: "50", b: "50", c: "0" })).toEqual(leaveOut);
+    expect(run("percent", { a: "50", b: "50", c: "" })).toEqual(leaveOut);
+  });
+
+  it("names a specific problem for an invalid entry", () => {
+    expect(run("exact", { a: "abc" })).toEqual({ error: t("expense.error.exactFormat") });
+    expect(run("exact", { a: "-5", b: "105" })).toEqual({ error: t("expense.error.negative") });
+    expect(run("exact", { a: "5" }, -100_00)).toEqual({ error: t("expense.error.refundSign") });
+    expect(run("shares", { a: "-1" })).toEqual({ error: t("expense.error.negative") });
+    expect(run("percent", { a: "0" })).toEqual({ error: t("expense.error.positiveValue") });
   });
 
   it("splits a refund by the same rules", () => {
@@ -189,9 +204,24 @@ describe("<SplitEditor>", () => {
   });
 
   it("shows the split error inline", () => {
-    const html = render({ ...baseProps, mode: "percent", raw: { a: "50", b: "25", c: "20" } });
-    expect(html).toContain(t("expense.error.percentSum"));
+    const html = render({ ...baseProps, mode: "percent", raw: { a: "half" } });
+    expect(html).toContain(t("expense.error.numbers"));
     expect(html).toContain('role="alert"');
+  });
+
+  it("draws no error while inputs are untouched or partly blank", () => {
+    for (const mode of ["exact", "shares", "percent"] as const) {
+      expect(render({ ...baseProps, mode }), mode).not.toContain('role="alert"');
+      expect(render({ ...baseProps, mode, raw: { a: "5" } }), mode).not.toContain('role="alert"');
+    }
+  });
+
+  it("gives a wrong sum once, as the amount over or left", () => {
+    const html = render({ ...baseProps, mode: "exact", raw: { a: "50", b: "50", c: "10" } });
+    expect(html).toContain(t("expense.overAllocated", { amount: "₹10.00" }));
+    expect(html).not.toContain('role="alert"');
+    const refund = render({ ...baseProps, total: -100_00, mode: "exact", raw: { a: "-30" } });
+    expect(refund).toContain(t("expense.remainingToAllocate", { amount: "₹70.00" }));
   });
 
   it("says nothing about splits before an amount is typed", () => {
