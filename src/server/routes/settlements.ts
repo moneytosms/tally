@@ -112,6 +112,26 @@ settlements.post(
   },
 );
 
+/** Takes a recorded settlement back. Any member, any time (the owner's decision):
+ *  a soft delete, so the derived balances simply stop counting it. */
+settlements.delete(
+  "/ledgers/:ledgerId/settlements/:settlementId",
+  requireSession,
+  requireMember,
+  rejectArchivedWrites,
+  async (c) => {
+    const db = c.var.db;
+    const settlementId = c.req.param("settlementId");
+    // Looked up within the ledger, so another ledger's id is a 404, as is a repeat.
+    const row = (await db.listSettlements(c.req.param("ledgerId"))).find((s) => s.id === settlementId);
+    if (!row) return c.json({ error: "not found" }, 404);
+
+    const now = Date.now();
+    await db.softDeleteSettlement(settlementId, now);
+    return c.json({ id: settlementId, deletedAt: now });
+  },
+);
+
 /**
  * Bulk settle: ONE action writing a settlement into EVERY contributing ledger,
  * so each ledger's sum-to-zero invariant still holds afterwards. This is the

@@ -94,6 +94,8 @@ One concept. Trip, one-to-one, and long-standing group are the same entity, diff
 
 **Any member can edit or delete any expense.** The audit trail is the control, not the permission. This is safe only because edit history and undo exist.
 
+**Any member can remove any recorded settle-up** (see Settle-up). Nothing records who removed it.
+
 ### Leaving and closing
 
 - **Leaving is blocked while a balance is non-zero.** Settle, or another member forgives it explicitly (recorded like any settle-up, never a silent write-off).
@@ -170,6 +172,7 @@ No payment callback exists, and P2P collect was abolished on 1 Oct 2025 - settle
 - Optional payee acknowledgement is a nullable timestamp - a tick, never a gate.
 - **A settle-up must be recordable without opening a UPI app** - cash, bank transfer, or a guest settled by the owner. The UPI link is convenience on top of a manual record. A missing UPI app is a silent, undetectable no-op, so the manual path must be visible, not hidden.
 - **Partial settles are first-class.** Pay ₹500 against a suggested ₹640 and ₹140 remains.
+- **A recorded settle-up can be taken back** by any member, at any time, unless the ledger is archived. It is soft-deleted and balances re-derive; the removal itself is not recorded in Activity.
 
 ### Cross-ledger
 
