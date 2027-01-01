@@ -280,7 +280,12 @@
       "exactSum": "The amounts must add up to the total.",
       "percentSum": "The percentages must add up to 100.",
       "numbers": "Enter whole numbers.",
-      "positiveValue": "Every share must be greater than zero.",
+      "positiveValue": "Every share must be greater than zero. Leave that person out instead.",
+      "negative": "A share can't be negative.",
+      "refundSign": "This is a refund, so each amount needs a minus sign.",
+      "exactFormat": "Enter amounts like 250 or 250.50.",
+      "incomplete": "Enter a share for everyone, or leave them out.",
+      "leaveOut": "A share can't be zero. Untick {names} under Split between, or give them a share.",
       "noParticipants": "Pick at least one person to split between.",
       "tooLarge": "That amount is too large.",
       "split": "That split doesn't work out."
