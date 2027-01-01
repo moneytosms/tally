@@ -12,6 +12,7 @@ import {
   EmptyState,
   Field,
   Input,
+  pushToast,
   SectionHeading,
   Sheet,
   Skeleton,
@@ -27,6 +28,7 @@ import {
   useMe,
   useRestoreRevision,
   useRevisions,
+  useUndoExpense,
   type Expense,
   type Member,
   type Revision,
@@ -88,9 +90,11 @@ export type ExpenseSheetProps = {
   members: Member[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The delete landed. This sheet is usually unmounted by then. */
+  onDeleted?: () => void;
 };
 
-export function ExpenseSheet({ ledgerId, expense, members, open, onOpenChange }: ExpenseSheetProps) {
+export function ExpenseSheet({ ledgerId, expense, members, open, onOpenChange, onDeleted }: ExpenseSheetProps) {
   const categories = useCategories();
   const me = useMe();
 
@@ -106,6 +110,7 @@ export function ExpenseSheet({ ledgerId, expense, members, open, onOpenChange }:
   const [restoreStatus, setRestoreStatus] = useState<string | null>(null);
 
   const deleteExpense = useDeleteExpense(ledgerId);
+  const undoDelete = useUndoExpense(ledgerId);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   // A negative total is a Refund and must not read as an expense.
@@ -127,12 +132,20 @@ export function ExpenseSheet({ ledgerId, expense, members, open, onOpenChange }:
     });
   };
 
-  // The dialog stays up, showing its busy state, until the delete settles.
+  // mutateAsync, not mutate callbacks: the optimistic delete unmounts this sheet
+  // and those callbacks would never run. Failures toast from the mutation cache.
   const handleDelete = () =>
-    deleteExpense.mutate(expense.id, {
-      onSuccess: () => onOpenChange(false),
-      onSettled: () => setConfirmingDelete(false),
-    });
+    deleteExpense
+      .mutateAsync(expense.id)
+      .then(() => {
+        pushToast(t("expense.deleted"), "success", {
+          label: t("action.undo"),
+          onClick: () => undoDelete.mutate(expense.id),
+        });
+        onDeleted?.();
+      })
+      .catch(() => {})
+      .finally(() => setConfirmingDelete(false));
 
   const sortedComments = [...(comments.data ?? [])].sort((a, b) => a.createdAt - b.createdAt);
 

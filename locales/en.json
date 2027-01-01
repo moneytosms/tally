@@ -317,6 +317,7 @@
     "editFailed": "Could not save those changes.",
     "deleteConfirm": "It stops counting towards every balance.",
     "deleteFailed": "Could not delete that expense.",
+    "deleted": "Expense deleted",
     "everyone": "Everyone",
     "include": "Include {name}",
     "exclude": "Leave {name} out",
