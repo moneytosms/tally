@@ -34,7 +34,7 @@ Inside a ledger, the sections are **Expenses**, **Settle**, **Insights**, **Acti
 Open the **You** tab.
 
 - **Display name**: how you appear to everyone you share a ledger with.
-- **UPI VPA**: your UPI address, like `name@bank`. With it, people can pay you back in one tap. Only people you share a ledger with can see it.
+- **UPI ID**: your UPI address, like `name@bank`. With it, people can pay you back in one tap. Only people you share a ledger with can see it.
 - **Theme**: System, Paper, Light, or one of the dark themes. It applies to this device only.
 
 ## Passkeys and passwords

@@ -37,7 +37,7 @@ Open an expense and use **Comments** to ask a question or explain something ("th
 1. Open the expense and tap **Edit expense**.
 2. Change what is wrong and tap **Save changes**.
 
-**Edit history** keeps how the expense looked before each edit. Tap **Restore** on an earlier version to put it back. Deleting an expense removes it from every balance, but it is never hard-deleted.
+**Edit history** keeps how the expense looked before each edit. Tap **Restore** on an earlier version to put it back. Deleting an expense removes it from every balance, but it is never hard-deleted. To bring it back, tap **Undo** on the message that appears.
 
 ## Search and filter
 
