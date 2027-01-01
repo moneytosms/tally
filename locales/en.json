@@ -496,6 +496,7 @@
     "passkeyNeverUsed": "never used",
     "noDevices": "No passkeys registered.",
     "noDevicesWarning": "This account has no passkey yet. Add one now: without it, signing out or losing this session locks you out for good.",
+    "passkeyTip": "Add a passkey to sign in quicker next time.",
     "addPasskey": "Add passkey",
     "addPasskeyHint": "To sign in on another device, choose \"use a phone or tablet\" when your browser asks. That passkey syncs, a fingerprint one does not.",
     "revoke": "Revoke",
