@@ -66,3 +66,15 @@ describe("<Amount>", () => {
     expect(theyOwe).not.toContain("You owe");
   });
 });
+
+describe("<Amount words>", () => {
+  it("replaces the direction words but keeps the sign and the label", () => {
+    const html = renderToStaticMarkup(
+      createElement(Amount, { paise: -108333, label: "your part", words: "You borrowed" }), // -₹1,083.33
+    );
+    expect(html).toContain("You borrowed");
+    expect(html).not.toContain("You owe");
+    expect(html).toContain(">−<");
+    expect(html).toContain("your part");
+  });
+});

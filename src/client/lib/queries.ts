@@ -667,6 +667,16 @@ export function useCreateSettlement(ledgerId: string) {
   });
 }
 
+/** Takes back a recorded settlement. Any member may, as with expenses (ADR 0005). */
+export function useDeleteSettlement(ledgerId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (settlementId: string) =>
+      api<{ id: string }>(`/api/ledgers/${ledgerId}/settlements/${settlementId}`, { method: "DELETE" }),
+    onSettled: () => invalidateLedger(qc, ledgerId),
+  });
+}
+
 /** Everything a write to one ledger can invalidate. Balances are DERIVED, so
  *  they are always refetched and never patched client-side. */
 function invalidateLedger(qc: ReturnType<typeof useQueryClient>, ledgerId: string) {

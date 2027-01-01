@@ -44,7 +44,8 @@
     "reload": "Reload",
     "select": "Select…",
     "clearSearch": "Clear search",
-    "retry": "Try again"
+    "retry": "Try again",
+    "undo": "Undo"
   },
   "confirm": {
     "deleteExpense": { "title": "Delete this expense?", "action": "Delete expense" },

@@ -21,11 +21,14 @@ export type AmountProps = {
   paise: Paise;
   /** Already localised - pass t("…"), not a key. */
   label: string;
-  /** "position": a signed net position, moss/clay, with direction words. "neutral": a magnitude, e.g. an expense total. */
+  /** "position": a signed net position, in the owed/owe colours, with direction words. "neutral": a magnitude, e.g. an expense total. */
   tone?: "position" | "neutral";
   /** Whose position this is, when it is not the viewer's. Shown as "Priya owes".
    *  Omit for the viewer's own net; ignored entirely when tone="neutral". */
   subject?: string;
+  /** Replaces the default direction words, for a signed amount that is not a balance:
+   *  one expense's effect on the viewer ("You lent"), not what they owe overall. */
+  words?: string;
   /** Serif hero treatment, label stacked above. */
   hero?: boolean;
   /** Label above the value, for a narrow cell. Implied by `hero`. */
@@ -38,6 +41,7 @@ export function Amount({
   label,
   tone = "position",
   subject,
+  words,
   hero = false,
   stack = false,
   className = "",
@@ -49,17 +53,19 @@ export function Amount({
   const directionText =
     tone === "neutral" || !online
       ? ""
-      : subject
-        ? t(`amount.visible.their.${direction}`, { name: subject })
-        : t(`amount.visible.${direction}`);
+      : words !== undefined
+        ? words
+        : subject
+          ? t(`amount.visible.their.${direction}`, { name: subject })
+          : t(`amount.visible.${direction}`);
   const sign = tone === "neutral" ? (paise < 0 ? "−" : "") : { positive: "+", negative: "−", zero: "±" }[direction];
   const color =
     tone === "neutral"
       ? "var(--ink)"
       : direction === "positive"
-        ? "var(--moss)"
+        ? "var(--owed)"
         : direction === "negative"
-          ? "var(--clay)"
+          ? "var(--owe)"
           : "var(--ink-2)";
   const smallText = hero ? "text-[14px]" : "text-[13px]";
   const stacked = hero || stack;

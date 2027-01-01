@@ -25,6 +25,11 @@
   --clay-wash: #f2e4dd;
   --ochre: #b08344; /* third earth, charts */
 
+  /* A balance's own colours, separate from the accent: a theme may make moss crimson,
+     but owed must still read green and owe red. */
+  --owed: var(--moss);
+  --owe: var(--clay);
+
   /* ledger identity, keyed by stored value. Not semantic: never owed/owe. Hues are
      chosen apart from moss, clay and ochre in every theme (see DESIGN.md). */
   --ledger-moss: #1f7a72; /* teal */

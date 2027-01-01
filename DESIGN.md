@@ -160,7 +160,7 @@ Warm paper neutrals, one structural green, and one earth red that means "owe".
 
 ### Ledger identity
 
-- Six stored colours (`moss, clay, ochre, plum, sky, rose`) each have a `--ledger-<value>` solid and `--ledger-<value>-wash` tint, per theme in `tokens.css`. They show as Teal, Indigo, Slate, Plum, Sky, Rose, so they never read as owed or owe. Use them only through `LedgerMark` and the colour picker.
+- Six stored colours (`moss, clay, ochre, plum, sky, rose`) each have a `--ledger-<value>` solid and `--ledger-<value>-wash` tint, per theme in `tokens.css`. They show as Teal, Indigo, Slate, Plum, Sky, Rose, so they never read as owed or owe. Use them only through `LedgerMark`, `Avatar` and the colour picker. An avatar's colour is picked from the person's name, so it is the same on every screen; two people can share one, and the initials and name still tell them apart.
 
 ### Neutral
 
@@ -176,7 +176,7 @@ Warm paper neutrals, one structural green, and one earth red that means "owe".
 
 **The Sign-And-Word Rule.** Moss and clay never carry meaning alone. Every position shows its sign (+ − ±) and its direction in words. Colour only backs up what the text already says.
 
-**The No False Signal Rule.** Moss and clay are reserved for balances and state. Decorative elements (avatars, ledger accents, chart series) do not use them in ways that could be read as owed or owe. Avatars are neutral; ledger accents use their own fixed swatches.
+**The No False Signal Rule.** Moss and clay are reserved for balances and state. Decorative elements (avatars, ledger accents, chart series) do not use them in ways that could be read as owed or owe. Avatars and ledger accents use the ledger identity colours. A balance itself is drawn with `--owed` and `--owe`, which default to moss and clay; a theme whose accent is not green overrides them, so owed always reads green and owe red.
 
 **The Faint Floor Rule.** No text sits below `ink-3`, and no text is faded with opacity. To make a state look quieter, change the border or the icon, not the legibility of the words.
 
