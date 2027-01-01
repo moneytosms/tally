@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from "react";
+import { backStack } from "./backStack";
 import { Button } from "./Button";
 import { t } from "~/client/i18n";
 
@@ -33,6 +34,12 @@ export function ConfirmDialog({
   useEffect(() => {
     onCancelRef.current = onCancel;
   });
+
+  // Over a sheet, Back cancels the dialog first. On a bare page it is left alone:
+  // those confirms navigate away, which a pending history.back() would undo.
+  useEffect(() => {
+    if (backStack?.size) return backStack.add(() => onCancelRef.current());
+  }, []);
 
   // Capture phase + stopPropagation: Escape cancels this dialog and nothing
   // underneath it, so a sheet behind the dialog stays open. Tab cycles inside
