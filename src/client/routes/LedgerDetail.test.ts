@@ -1,7 +1,14 @@
 // Sort is client-side over already-fetched expenses. paidAt and total both
 // need dedicated orderings - swapping the comparator sign is an easy mistake.
 import { describe, expect, it } from "vitest";
-import { encodeExpenseParams, expenseHref, parseExpenseParams, sortExpenses } from "./LedgerDetail";
+import {
+  dayHeading,
+  encodeExpenseParams,
+  expenseHref,
+  groupByDay,
+  parseExpenseParams,
+  sortExpenses,
+} from "./LedgerDetail";
 import type { Expense } from "~/client/lib/queries";
 
 const mk = (id: string, paidAt: number, total: number, createdAt = paidAt): Expense => ({
@@ -110,5 +117,36 @@ describe("opening an expense from a link", () => {
     const params = new URLSearchParams(expenseHref("L1", "e1").split("?")[1]);
     expect(params.get("expense")).toBe("e1");
     expect(encodeExpenseParams(parseExpenseParams(params)).has("expense")).toBe(false);
+  });
+});
+
+describe("day groups", () => {
+  // Local times, so the calendar day does not depend on the machine's zone.
+  const at = (value: string) => new Date(value).getTime();
+
+  it("groups a sorted list by local calendar day, in either direction", () => {
+    const list = [
+      mk("late", at("2026-12-28T23:59:00"), 100_00), // ₹100
+      mk("early", at("2026-12-28T00:00:00"), 100_00),
+      mk("before", at("2026-12-27T23:59:00"), 100_00),
+    ];
+    const ids = (xs: Expense[]) => groupByDay(xs).map((g) => [g.day, g.expenses.map((e) => e.id)]);
+    expect(ids(list)).toEqual([
+      ["2026-12-28", ["late", "early"]],
+      ["2026-12-27", ["before"]],
+    ]);
+    expect(ids([...list].reverse())).toEqual([
+      ["2026-12-27", ["before"]],
+      ["2026-12-28", ["early", "late"]],
+    ]);
+    expect(groupByDay([])).toEqual([]);
+  });
+
+  it("names today and yesterday, and dates everything else", () => {
+    const now = at("2027-01-01T10:00:00");
+    expect(dayHeading(at("2027-01-01T00:00:00"), now)).toBe("Today");
+    expect(dayHeading(at("2026-12-31T23:00:00"), now)).toBe("Yesterday");
+    expect(dayHeading(at("2026-12-30T12:00:00"), now)).toMatch(/30 Dec.* 2026/);
+    expect(dayHeading(at("2027-01-02T12:00:00"), now)).toMatch(/2 Jan.* 2027/);
   });
 });
