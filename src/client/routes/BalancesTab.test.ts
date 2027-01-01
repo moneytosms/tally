@@ -1,7 +1,7 @@
 // Pure arithmetic behind the bulk settle note. Amounts are paise, written as integers
 // with the rupee value in a comment.
 import { describe, expect, it } from "vitest";
-import { bulkNoteShown, bulkNotRecorded, bulkRemainder, queryView } from "./BalancesTab";
+import { bulkNoteShown, bulkNotRecorded, bulkRemainder, queryView, sortPeople } from "./BalancesTab";
 
 describe("bulkNotRecorded", () => {
   it("does not count duplicates, which were already recorded", () => {
@@ -47,5 +47,17 @@ describe("queryView", () => {
 
   it("is rows when data exists, even if a background refetch failed", () => {
     expect(queryView({ data: [{}], isError: true })).toBe("rows");
+  });
+});
+
+describe("sortPeople", () => {
+  it("puts the largest amount first, whichever way it runs, then by name", () => {
+    const rows = [
+      { displayName: "Ravi", net: 100_00 }, // ₹100.00
+      { displayName: "Meera", net: -500_00 }, // ₹500.00 the other way
+      { displayName: "Asha", net: 100_00 }, // ₹100.00
+    ];
+    expect(sortPeople(rows).map((r) => r.displayName)).toEqual(["Meera", "Asha", "Ravi"]);
+    expect(rows[0]!.displayName).toBe("Ravi");
   });
 });

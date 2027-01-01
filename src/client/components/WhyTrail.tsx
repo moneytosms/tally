@@ -2,7 +2,8 @@
 // requirement, not a nicety: it is the answer to the complaint that always-on
 // simplification reliably produces.
 //
-// <details> is keyboard reachable and announced as a disclosure with no JS.
+// A button with aria-expanded rather than <details>: the control sits in a row
+// beside other actions, while the trail opens full width underneath that row.
 //
 // The trail is computed SERVER-SIDE and arrives on the transfer (see
 // trailFor in src/server/routes/balances.ts). It has to be: the client's
@@ -16,14 +17,18 @@
 // is what `explained` distinguishes - a trail that accounts for the whole
 // amount says so by saying nothing, and anything short of it says so out loud
 // rather than implying the list is complete.
+import { useId, useState, type ReactNode } from "react";
 import { Amount } from "~/client/components/ui";
 import { focusRing } from "~/client/components/ui/focus";
 import type { TrailRow } from "~/client/lib/queries";
 import { formatDate } from "~/client/lib/format";
 import { t } from "~/client/i18n";
 
-/** The disclosure summary, shared with SettleUp's direct-debts disclosure: looks like a ghost sm Button. */
+/** The summary of SettleUp's other disclosures: looks like a ghost sm Button. */
 export const disclosureSummaryClass = `inline-flex min-h-11 cursor-pointer list-none items-center rounded-[7px] border px-3 text-[14px] font-medium ${focusRing}`;
+
+/** A quiet underlined text control with a full 44px target. */
+export const quietControlClass = `inline-flex min-h-11 min-w-11 cursor-pointer items-center text-[14px] text-[var(--ink-2)] underline underline-offset-4 disabled:cursor-default disabled:opacity-50 ${focusRing}`;
 
 /** Signed paise the trail accounts for, from the transfer's own direction:
  *  positive is "part of why `from` owes `to`". */
@@ -37,38 +42,63 @@ export function fullyExplained(rows: TrailRow[], amount: number): boolean {
   return rows.length > 0 && trailNet(rows) === amount;
 }
 
-/** The disclosure. Uncontrolled unless `open` is given: then the caller owns it
- *  and hears each change through `onToggle`. */
+/** The disclosure, with the row's other controls: `aside` beside the toggle,
+ *  `action` at the far end. Uncontrolled unless `open` is given: then the caller
+ *  owns it and hears each change through `onToggle`. */
 export function WhyTrail({
   fromName,
   toName,
   amount,
   trail,
+  label,
   open,
   onToggle,
+  aside,
+  action,
 }: {
   fromName: string;
   toName: string;
   amount: number;
   trail: TrailRow[];
+  /** The toggle's visible words. */
+  label: string;
   open?: boolean;
   onToggle?: (open: boolean) => void;
+  aside?: ReactNode;
+  action?: ReactNode;
 }) {
+  const [own, setOwn] = useState(false);
+  const shown = open ?? own;
+  const id = useId();
   return (
-    <details className="mt-1" open={open} onToggle={(e) => onToggle?.(e.currentTarget.open)}>
-      <summary
-        className={disclosureSummaryClass}
-        style={{ borderColor: "var(--line-2)", color: "var(--ink)" }}
-        aria-label={t("settle.showTrailFor", { from: fromName, to: toName })}
-      >
-        {t("settle.showTrail")}
-      </summary>
-      <TrailList fromName={fromName} toName={toName} amount={amount} trail={trail} />
-    </details>
+    <div className="mt-1">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4">
+          <button
+            type="button"
+            className={quietControlClass}
+            aria-expanded={shown}
+            aria-controls={id}
+            aria-label={t("settle.showTrailFor", { label, from: fromName, to: toName })}
+            onClick={() => {
+              setOwn(!shown);
+              onToggle?.(!shown);
+            }}
+          >
+            {label}
+          </button>
+          {aside}
+        </div>
+        {action}
+      </div>
+      <div id={id} hidden={!shown}>
+        <TrailList fromName={fromName} toName={toName} amount={amount} trail={trail} />
+      </div>
+    </div>
   );
 }
 
-/** The trail rows, always expanded. WhyTrail wraps them in a disclosure; the
+/** The trail rows, always expanded. WhyTrail puts them behind a toggle; the
  *  printed settle report shows them straight. */
 export function TrailList({
   fromName,

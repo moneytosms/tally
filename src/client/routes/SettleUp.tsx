@@ -8,8 +8,8 @@
 // figure comes from the server, and the only sum computed here is the visible
 // check line over net positions. Nothing here changes a calculation.
 //
-// Order: summary, who pays whom (the action), the graph, net positions (collapsed),
-// settlements recorded, export. Each figure appears once, except the graph, which
+// Order: summary, who pays whom (the viewer's payments first, then everyone else's,
+// collapsed), the graph, net positions (collapsed), settlements recorded, export. Each figure appears once, except the graph, which
 // is a second view of the same transfers.
 import { useState } from "react";
 import { useParams } from "react-router";
@@ -30,12 +30,20 @@ import {
   Segmented,
   Sheet,
   Skeleton,
+  buttonClass,
   pushToast,
 } from "~/client/components/ui";
 import { focusRing } from "~/client/components/ui/focus";
 import { ExportSheet } from "~/client/components/ExportSheet";
 import { SettleGraph, type Selection } from "~/client/components/SettleGraph";
-import { WhyTrail, TrailList, disclosureSummaryClass, fullyExplained } from "~/client/components/WhyTrail";
+import {
+  WhyTrail,
+  TrailList,
+  disclosureSummaryClass,
+  fullyExplained,
+  quietControlClass,
+} from "~/client/components/WhyTrail";
+import { TransferRow } from "~/client/components/TransferRow";
 import { paiseToRupeeString, rupeesToPaise } from "~/client/components/SplitEditor";
 import { formatPaise } from "~/shared/money";
 import { formatDate } from "~/client/lib/format";
@@ -43,6 +51,7 @@ import {
   useBalances,
   useCreateSettlement,
   useCrossLedgerBalances,
+  useDeleteSettlement,
   useExpenseSearch,
   useLedger,
   useMe,
@@ -86,6 +95,18 @@ export function sortPositions<T extends { memberId: string; name: string }>(rows
 /** Transfers the viewer pays come first; the rest keep the server's order. */
 export function sortTransfers<T extends { fromMemberId: string }>(rows: T[], viewerId?: string): T[] {
   return [...rows].sort((a, b) => Number(b.fromMemberId === viewerId) - Number(a.fromMemberId === viewerId));
+}
+
+/** The viewer's payments (what they pay, then what comes to them) apart from everyone else's. */
+export function groupTransfers<T extends { fromMemberId: string; toMemberId: string }>(
+  rows: T[],
+  viewerId?: string,
+): { mine: T[]; others: T[] } {
+  const involves = (r: T) => r.fromMemberId === viewerId || r.toMemberId === viewerId;
+  return {
+    mine: sortTransfers(rows.filter(involves), viewerId),
+    others: rows.filter((r) => !involves(r)),
+  };
 }
 
 /** Integer paise, so exact. Zero when the server's net positions balance. */
@@ -163,20 +184,21 @@ function Nudge({ ledgerId, toUserId }: { ledgerId: string; toUserId: string | nu
         ? t("error.generic")
         : "";
 
+  // The status takes a line of its own below the row's controls.
   return (
-    <div className="mt-2 flex items-center gap-2.5">
-      <Button
-        size="sm"
-        variant="ghost"
+    <>
+      <button
+        type="button"
+        className={quietControlClass}
         disabled={nudge.isPending || nudge.isSuccess}
         onClick={() => nudge.mutate({ ledgerId, toUserId })}
       >
         {t("notifications.nudge")}
-      </Button>
-      <span role="status" aria-live="polite" className="text-[13px] text-[var(--ink-3)]">
+      </button>
+      <span role="status" aria-live="polite" className="order-last basis-full text-[13px] text-[var(--ink-3)]">
         {message}
       </span>
-    </div>
+    </>
   );
 }
 
@@ -237,6 +259,10 @@ export default function SettleUp() {
   const me = useMe();
   const friends = useCrossLedgerBalances();
   const create = useCreateSettlement(ledgerId);
+  const remove = useDeleteSettlement(ledgerId);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  // Null until the viewer opens or closes "Between others" themselves.
+  const [othersToggled, setOthersToggled] = useState<boolean | null>(null);
 
   const ledger = useLedger(ledgerId);
   const [activeKey, setActiveKey] = useState<TransferKey | null>(null);
@@ -319,9 +345,12 @@ export default function SettleUp() {
   const paise = parsed && "paise" in parsed ? parsed.paise : null;
   const sheetTitle = active ? t("settle.pays", { from: name(active.fromMemberId), to: name(active.toMemberId) }) : "";
 
-  const transferList = sortTransfers(transfers, myMemberId);
+  const { mine, others } = groupTransfers(transfers, myMemberId);
   // The one primary action on the screen: the viewer's first outgoing transfer.
-  const primaryTransfer = transferList.find((tr) => tr.fromMemberId === myMemberId);
+  const primaryTransfer = mine.find((tr) => tr.fromMemberId === myMemberId);
+  const othersOpen = othersToggled ?? mine.length === 0;
+  const person = (id: string) => ({ name: name(id), isViewer: id === myMemberId });
+  const removing = settlements.find((s) => s.id === removingId) ?? null;
 
   const named = sortPositions(
     positions.map((p) => ({ ...p, name: name(p.memberId) })),
@@ -337,7 +366,12 @@ export default function SettleUp() {
   // Gone from this view or data: forget it, so it cannot reappear later (same pattern as activeKey).
   if (selection && !edgeSel && !memberSel) setSelection(null);
   const trailOf = edgeSel?.trail ?? [];
-  const trailShownAbove = view === "plan" && edgeSel !== null && openTrails.has(pairKey(edgeSel));
+  // A trail left open inside the collapsed "Between others" is not on screen.
+  const trailShownAbove =
+    view === "plan" &&
+    edgeSel !== null &&
+    openTrails.has(pairKey(edgeSel)) &&
+    (othersOpen || mine.some((tr) => pairKey(tr) === pairKey(edgeSel)));
   const rerouted =
     view === "plan" && edgeSel && !fullyExplained(trailOf, edgeSel.amount) ? reroutedReason(edgeSel, pairs) : null;
   const showRerouted = rerouted !== null && rerouted.payerOwes.length + rerouted.payeeOwed.length > 0;
@@ -346,7 +380,7 @@ export default function SettleUp() {
     if (!active || paise === null) return;
     setFailure("");
     try {
-      await create.mutateAsync({
+      const { id } = await create.mutateAsync({
         fromMemberId: active.fromMemberId,
         toMemberId: active.toMemberId,
         amount: paise,
@@ -354,17 +388,81 @@ export default function SettleUp() {
         note: note.trim() || null,
       });
       setActiveKey(null);
-      pushToast(t("settle.recorded"), "success");
+      // `mutate`, so Undo still works once this screen is gone; failures reach
+      // the default error toast.
+      pushToast(t("settle.recorded"), "success", { label: t("action.undo"), onClick: () => remove.mutate(id) });
     } catch (err) {
       setFailure(err instanceof ApiError && err.code === "offline" ? t("offline.body") : t("settle.failed"));
     }
   }
 
-  // Writing off is final, so it is confirmed first. UPI and manual record directly.
+  // Writing off forgives real money, so it is confirmed first. UPI and manual record directly.
   const onRecord = () => {
     if (shown === "forgiven") setConfirmWriteOff(true);
     else void record();
   };
+
+  function paymentRow(tr: (typeof transfers)[number], compact: boolean) {
+    const key = pairKey(tr);
+    const outgoing = tr.fromMemberId === myMemberId;
+    const owedToMe = tr.toMemberId === myMemberId;
+    const names = { from: name(tr.fromMemberId), to: name(tr.toMemberId) };
+    const nudgeUserId = owedToMe && !archived ? (member(tr.fromMemberId)?.userId ?? null) : null;
+    const markPaid = (className: string) => (
+      <button type="button" className={className} aria-label={t("settle.markPaidFor", names)} onClick={() => open(tr)}>
+        {t("settle.markPaid")}
+      </button>
+    );
+    const row = (
+      <>
+        <TransferRow
+          from={person(tr.fromMemberId)}
+          to={person(tr.toMemberId)}
+          paise={tr.amount}
+          sentence={t("settle.pays", names)}
+          compact={compact}
+        />
+        <WhyTrail
+          fromName={names.from}
+          toName={names.to}
+          amount={tr.amount}
+          trail={tr.trail ?? []}
+          label={t(compact || nudgeUserId !== null ? "settle.whyShort" : "settle.why")}
+          open={openTrails.has(key)}
+          onToggle={(isOpen) => setTrailOpen(key, isOpen)}
+          aside={
+            <>
+              {nudgeUserId !== null && <Nudge ledgerId={ledgerId} toUserId={nudgeUserId} />}
+              {compact && !archived && markPaid(quietControlClass)}
+            </>
+          }
+          action={
+            compact || archived ? null : outgoing ? (
+              <Button
+                size="sm"
+                variant={tr === primaryTransfer ? "primary" : "ghost"}
+                className="flex-none"
+                onClick={() => open(tr)}
+              >
+                {t("settle.startSettle")}
+              </Button>
+            ) : (
+              markPaid(`${buttonClass({ variant: "ghost", size: "sm" })} flex-none`)
+            )
+          }
+        />
+      </>
+    );
+    return compact ? (
+      <li key={key} className="border-b pt-3 pb-1 last:border-b-0" style={{ borderColor: "var(--line)" }}>
+        {row}
+      </li>
+    ) : (
+      <Card as="li" key={key}>
+        {row}
+      </Card>
+    );
+  }
 
   return (
     <>
@@ -387,54 +485,35 @@ export default function SettleUp() {
       )}
 
       {transfers.length > 0 && (
-        <section>
+        <section className="mt-5">
           <SectionHeading>{t("settle.whoHeading")}</SectionHeading>
           <p className="mb-2 text-[13px] text-[var(--ink-3)]">{t("settle.whoExplain")}</p>
-          <ul className="flex flex-col gap-2">
-            {transferList.map((tr) => {
-              const mine = tr.fromMemberId === myMemberId;
-              const owedToMe = tr.toMemberId === myMemberId;
-              const primary = tr === primaryTransfer;
-              const key = pairKey(tr);
-              return (
-                <Card as="li" key={key}>
-                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5">
-                    <div className="min-w-[12rem] flex-1">
-                      <div className="text-[15px] font-medium">
-                        {t("settle.pays", { from: name(tr.fromMemberId), to: name(tr.toMemberId) })}
-                      </div>
-                      <Amount paise={tr.amount} label={t("settle.amount")} tone="neutral" className="mt-1" />
-                    </div>
-                    {!archived &&
-                      (mine ? (
-                        <Button variant={primary ? "primary" : "ghost"} onClick={() => open(tr)}>
-                          {t("settle.startSettle")}
-                        </Button>
-                      ) : (
-                        <Button variant="ghost" onClick={() => open(tr)}>
-                          {t("settle.recordFor", { name: name(tr.fromMemberId) })}
-                        </Button>
-                      ))}
-                  </div>
-                  {owedToMe && !archived && (
-                    <Nudge ledgerId={ledgerId} toUserId={member(tr.fromMemberId)?.userId ?? null} />
-                  )}
-                  <WhyTrail
-                    fromName={name(tr.fromMemberId)}
-                    toName={name(tr.toMemberId)}
-                    amount={tr.amount}
-                    trail={tr.trail ?? []}
-                    open={openTrails.has(key)}
-                    onToggle={(isOpen) => setTrailOpen(key, isOpen)}
-                  />
-                </Card>
-              );
-            })}
-          </ul>
+          <h3 className="mx-0.5 mb-2 text-[13px] font-medium">{t("settle.yourPayments")}</h3>
+          {mine.length === 0 ? (
+            <p className="text-[13px] text-[var(--ink-3)]">{t("settle.noneOfYours")}</p>
+          ) : (
+            <ul className="flex flex-col gap-2">{mine.map((tr) => paymentRow(tr, false))}</ul>
+          )}
+          {others.length > 0 && (
+            <details
+              className="mt-3"
+              open={othersOpen}
+              onToggle={(e) => {
+                // A trail's own toggle cannot bubble here, but setting `open` from code fires this too.
+                if (e.currentTarget.open !== othersOpen) setOthersToggled(e.currentTarget.open);
+              }}
+            >
+              <summary className={`${disclosureSummaryClass} gap-1.5 border-[var(--line-2)]`}>
+                <Icon name={othersOpen ? "down" : "forward"} size={16} />
+                {t("settle.betweenOthers", { count: others.length })}
+              </summary>
+              <ul className="mt-1">{others.map((tr) => paymentRow(tr, true))}</ul>
+            </details>
+          )}
         </section>
       )}
 
-      <section>
+      <section className="mt-5">
         <SectionHeading>{t("settle.graph.heading")}</SectionHeading>
         <p className="mb-3 text-[13px] text-[var(--ink-3)]">{t("settle.graph.explain")}</p>
         {!online ? (
@@ -534,7 +613,7 @@ export default function SettleUp() {
         )}
       </section>
 
-      <section>
+      <section className="mt-5">
         <SectionHeading>{t("settle.netHeading")}</SectionHeading>
         <details>
           <summary className={disclosureSummaryClass} style={{ borderColor: "var(--line-2)", color: "var(--ink)" }}>
@@ -606,7 +685,7 @@ export default function SettleUp() {
         </details>
       </section>
 
-      <section>
+      <section className="mt-5">
         <SectionHeading>{t("settle.settlementsHeading")}</SectionHeading>
         {settlements.length === 0 ? (
           <p className="text-[13px] text-[var(--ink-3)]">{t("settle.noSettlements")}</p>
@@ -618,17 +697,35 @@ export default function SettleUp() {
               const meta = s.note
                 ? t("settle.recordMetaNote", { date, method, note: s.note })
                 : t("settle.recordMeta", { date, method });
+              const names = { from: name(s.fromMemberId), to: name(s.toMemberId) };
+              const forgiven = s.method === "forgiven";
+              const sentence = t(forgiven ? "settle.wroteOff" : "settle.paidTo", names);
               return (
-                <Card as="li" key={s.id} className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-[15px]">
-                      {s.method === "forgiven"
-                        ? t("settle.wroteOff", { from: name(s.fromMemberId), to: name(s.toMemberId) })
-                        : t("settle.paidTo", { from: name(s.fromMemberId), to: name(s.toMemberId) })}
+                <Card as="li" key={s.id}>
+                  <TransferRow
+                    from={person(s.fromMemberId)}
+                    to={person(s.toMemberId)}
+                    paise={s.amount}
+                    sentence={sentence}
+                    compact
+                  />
+                  <div className="mt-1 flex min-h-11 items-center justify-between gap-3">
+                    <div className="min-w-0 text-[13px] text-[var(--ink-3)]">
+                      {/* The arrow alone would read as a payment. */}
+                      {forgiven && <div className="text-[var(--ink-2)]">{sentence}</div>}
+                      <div className="break-words">{meta}</div>
                     </div>
-                    <div className="text-[13px] text-[var(--ink-3)]">{meta}</div>
+                    {!archived && online && (
+                      <button
+                        type="button"
+                        className={`${quietControlClass} flex-none justify-end`}
+                        aria-label={t("settle.removeFor", { line: sentence, date })}
+                        onClick={() => setRemovingId(s.id)}
+                      >
+                        {t("settle.remove")}
+                      </button>
+                    )}
                   </div>
-                  <Amount paise={s.amount} label={t("settle.amount")} tone="neutral" />
                 </Card>
               );
             })}
@@ -636,7 +733,7 @@ export default function SettleUp() {
         )}
       </section>
 
-      <section>
+      <section className="mt-5">
         <SectionHeading>{t("settle.export.heading")}</SectionHeading>
         {!online ? (
           <p className="text-[13px] text-[var(--ink-3)]">{t("offline.body")}</p>
@@ -666,15 +763,14 @@ export default function SettleUp() {
             </div>
 
             <fieldset className="mb-3">
-              <legend className="mb-1.5 block text-[13px] tracking-[0.13em] text-[var(--ink-3)] uppercase">
-                {t("settle.methodLabel")}
-              </legend>
+              <legend className="mb-1.5 block text-[13px] text-[var(--ink-3)]">{t("settle.methodLabel")}</legend>
               {(["upi", "manual", "forgiven"] as const).map((m) => (
                 <label key={m} className="flex min-h-11 items-center gap-2.5 text-[14px]">
                   <input
                     type="radio"
                     name="settle-method"
                     className={focusRing}
+                    style={{ accentColor: "var(--moss)" }}
                     checked={shown === m}
                     onChange={() => changeMethod(m)}
                   />
@@ -729,6 +825,26 @@ export default function SettleUp() {
           busy={create.isPending}
           onCancel={() => setConfirmWriteOff(false)}
           onConfirm={() => void record().then(() => setConfirmWriteOff(false))}
+        />
+      )}
+
+      {removing && !archived && (
+        <ConfirmDialog
+          title={t("settle.removeTitle")}
+          body={t(removing.method === "forgiven" ? "settle.removeWriteOffBody" : "settle.removeBody", {
+            from: name(removing.fromMemberId),
+            to: name(removing.toMemberId),
+            amount: online ? formatPaise(removing.amount) : t("offline.noAmount"),
+          })}
+          confirmLabel={t("settle.removeConfirm")}
+          busy={remove.isPending}
+          onCancel={() => setRemovingId(null)}
+          onConfirm={() =>
+            remove.mutate(removing.id, {
+              onSuccess: () => pushToast(t("settle.removed"), "success"),
+              onSettled: () => setRemovingId(null),
+            })
+          }
         />
       )}
     </>
