@@ -65,4 +65,28 @@ describe("revisionDiff", () => {
     revisionDiff({ ...current, splits }, current);
     expect(splits[0]!.memberId).toBe("b");
   });
+
+  it("reports a rename, and each other detail that changed", () => {
+    const full = {
+      ...current,
+      description: "Dinner",
+      paidAt: new Date("2026-03-01T00:00").getTime(),
+      categoryId: "food",
+      notes: null,
+      mode: "equal" as const,
+    };
+    expect(revisionDiff({ ...full, description: "Lunch" }, full)).toEqual(["description"]);
+    expect(
+      revisionDiff(
+        { ...full, mode: "exact", paidAt: new Date("2026-02-28T00:00").getTime(), categoryId: null, notes: "cash" },
+        full,
+      ),
+    ).toEqual(["mode", "date", "category", "notes"]);
+  });
+
+  it("treats a field an old snapshot lacks, a blank note and a time of day as unchanged", () => {
+    const full = { ...current, description: "Dinner", notes: null, paidAt: new Date("2026-03-01T00:00").getTime() };
+    expect(revisionDiff(current, full)).toEqual([]);
+    expect(revisionDiff({ ...full, notes: "", paidAt: new Date("2026-03-01T18:30").getTime() }, full)).toEqual([]);
+  });
 });

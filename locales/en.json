@@ -298,7 +298,12 @@
     "diff": {
       "total": "Different total",
       "payer": "Paid by {name}",
-      "splits": "Different split"
+      "splits": "Different split",
+      "mode": "Different split method",
+      "description": "Different description",
+      "date": "Different date",
+      "category": "Different category",
+      "notes": "Different notes"
     },
     "restore": "Restore",
     "restored": "Version restored.",
@@ -315,6 +320,7 @@
     "editFailed": "Could not save those changes.",
     "deleteConfirm": "It stops counting towards every balance.",
     "deleteFailed": "Could not delete that expense.",
+    "deleted": "Expense deleted",
     "everyone": "Everyone",
     "include": "Include {name}",
     "exclude": "Leave {name} out",

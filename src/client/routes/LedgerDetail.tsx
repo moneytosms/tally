@@ -348,6 +348,8 @@ export function LedgerDetail() {
           members={members.data ?? []}
           open
           onOpenChange={(o) => !o && closeExpense()}
+          // Forget the id, or Undo would bring the row back with its sheet open.
+          onDeleted={() => setSelectedId((id) => (id === selected.id ? null : id))}
         />
       )}
     </>

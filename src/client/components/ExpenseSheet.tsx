@@ -12,6 +12,7 @@ import {
   EmptyState,
   Field,
   Input,
+  pushToast,
   SectionHeading,
   Sheet,
   Skeleton,
@@ -27,6 +28,7 @@ import {
   useMe,
   useRestoreRevision,
   useRevisions,
+  useUndoExpense,
   type Expense,
   type Member,
   type Revision,
@@ -38,7 +40,7 @@ const nameOf = (members: Member[], id: string) => members.find((m) => m.id === i
 /** What restoring a revision would actually change. A revision row is a whole
  *  prior expense, and "Edited by Asha" alone never said whether pressing restore
  *  moves money - this does. */
-export type RevisionChange = "total" | "payer" | "splits";
+export type RevisionChange = "total" | "payer" | "splits" | "mode" | "description" | "date" | "category" | "notes";
 
 /** Amount-per-member, order-independent: stable order matters to rounding, not to
  *  whether two splits are the same money. */
@@ -48,14 +50,23 @@ const splitKey = (splits: Expense["splits"]) =>
     .sort()
     .join("|");
 
-export function revisionDiff(
-  snapshot: Pick<Expense, "total" | "payerMemberId" | "splits">,
-  current: Pick<Expense, "total" | "payerMemberId" | "splits">,
-): RevisionChange[] {
+type Money = Pick<Expense, "total" | "payerMemberId" | "splits">;
+type Details = Pick<Expense, "description" | "paidAt" | "categoryId" | "notes" | "mode">;
+
+export function revisionDiff(snapshot: Money & Partial<Details>, current: Money & Partial<Details>): RevisionChange[] {
   const changes: RevisionChange[] = [];
   if (snapshot.total !== current.total) changes.push("total");
   if (snapshot.payerMemberId !== current.payerMemberId) changes.push("payer");
   if (splitKey(snapshot.splits) !== splitKey(current.splits)) changes.push("splits");
+  // A field an older snapshot never recorded counts as unchanged.
+  const differs = <K extends keyof Details>(key: K, norm: (v: Details[K]) => unknown = (v) => v) =>
+    snapshot[key] !== undefined && norm(snapshot[key] as Details[K]) !== norm(current[key] as Details[K]);
+  if (differs("mode")) changes.push("mode");
+  if (differs("description")) changes.push("description");
+  // By calendar day: saving the editor moves paidAt to that day's midnight.
+  if (differs("paidAt", (v) => new Date(v).toDateString())) changes.push("date");
+  if (differs("categoryId")) changes.push("category");
+  if (differs("notes", (v) => v ?? "")) changes.push("notes");
   return changes;
 }
 
@@ -79,9 +90,11 @@ export type ExpenseSheetProps = {
   members: Member[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The delete landed. This sheet is usually unmounted by then. */
+  onDeleted?: () => void;
 };
 
-export function ExpenseSheet({ ledgerId, expense, members, open, onOpenChange }: ExpenseSheetProps) {
+export function ExpenseSheet({ ledgerId, expense, members, open, onOpenChange, onDeleted }: ExpenseSheetProps) {
   const categories = useCategories();
   const me = useMe();
 
@@ -97,6 +110,7 @@ export function ExpenseSheet({ ledgerId, expense, members, open, onOpenChange }:
   const [restoreStatus, setRestoreStatus] = useState<string | null>(null);
 
   const deleteExpense = useDeleteExpense(ledgerId);
+  const undoDelete = useUndoExpense(ledgerId);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   // A negative total is a Refund and must not read as an expense.
@@ -118,12 +132,20 @@ export function ExpenseSheet({ ledgerId, expense, members, open, onOpenChange }:
     });
   };
 
-  // The dialog stays up, showing its busy state, until the delete settles.
+  // mutateAsync, not mutate callbacks: the optimistic delete unmounts this sheet
+  // and those callbacks would never run. Failures toast from the mutation cache.
   const handleDelete = () =>
-    deleteExpense.mutate(expense.id, {
-      onSuccess: () => onOpenChange(false),
-      onSettled: () => setConfirmingDelete(false),
-    });
+    deleteExpense
+      .mutateAsync(expense.id)
+      .then(() => {
+        pushToast(t("expense.deleted"), "success", {
+          label: t("action.undo"),
+          onClick: () => undoDelete.mutate(expense.id),
+        });
+        onDeleted?.();
+      })
+      .catch(() => {})
+      .finally(() => setConfirmingDelete(false));
 
   const sortedComments = [...(comments.data ?? [])].sort((a, b) => a.createdAt - b.createdAt);
 

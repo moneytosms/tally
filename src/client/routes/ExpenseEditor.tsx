@@ -7,10 +7,10 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
-import { Button, ConfirmDialog, EmptyState, PageHeader, ScreenSkeleton } from "~/client/components/ui";
+import { Button, ConfirmDialog, EmptyState, PageHeader, ScreenSkeleton, pushToast } from "~/client/components/ui";
 import ExpenseForm, { type EditableExpense } from "~/client/routes/ExpenseForm";
 import { api } from "~/client/lib/api";
-import { qk, useDeleteExpense } from "~/client/lib/queries";
+import { qk, useDeleteExpense, useUndoExpense } from "~/client/lib/queries";
 import { t } from "~/client/i18n";
 
 export default function ExpenseEditor() {
@@ -26,7 +26,10 @@ export default function ExpenseEditor() {
   });
 
   const remove = useDeleteExpense(ledgerId);
+  const undo = useUndoExpense(ledgerId);
   const [confirming, setConfirming] = useState(false);
+  const deletedToast = () =>
+    pushToast(t("expense.deleted"), "success", { label: t("action.undo"), onClick: () => undo.mutate(expenseId) });
 
   // The optimistic delete takes the row out of the list while the DELETE is in
   // flight. Keep the last copy so the form stays mounted and unsaved edits survive
@@ -108,7 +111,11 @@ export default function ExpenseEditor() {
           confirmLabel={t("confirm.deleteExpense.action")}
           busy={remove.isPending}
           onCancel={() => setConfirming(false)}
-          onConfirm={() => remove.mutate(expenseId, { onSuccess: back, onSettled: () => setConfirming(false) })}
+          onConfirm={() =>
+            remove
+              .mutateAsync(expenseId, { onSuccess: back, onSettled: () => setConfirming(false) })
+              .then(deletedToast, () => {})
+          }
         />
       )}
     </>
