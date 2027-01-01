@@ -132,7 +132,7 @@
       "group": "Runs indefinitely: a flatshare, a regular set of people. You invite the others once it exists.",
       "pair": "Just the two of you. Invite them, or add them as a guest if they don't want an account."
     },
-    "endDate": "End date",
+    "endDate": "End date (required)",
     "endDateRequired": "Pick the date the trip ends. For something with no end date, create a group instead.",
     "nameRequired": "Give it a name.",
     "budgetOptional": "Budget (optional)",

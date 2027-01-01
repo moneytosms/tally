@@ -135,22 +135,34 @@ export function LedgerForm({ kind, onDone }: { kind: LedgerKind; onDone: () => v
   const [color, setColor] = useState<LedgerColor | null>(null);
   const [emoji, setEmoji] = useState("");
   const [failure, setFailure] = useState("");
+  const [invalid, setInvalid] = useState<{ field: "name" | "endDate" | "budget"; message: string } | null>(null);
+  const errorFor = (field: "name" | "endDate" | "budget") => (invalid?.field === field ? invalid.message : undefined);
 
-  const onSubmit = (e: FormEvent) => {
+  const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setFailure("");
-    if (!name.trim()) return setFailure(t("ledger.nameRequired"));
+    setInvalid(null);
+    const form = e.currentTarget;
+    // The form is taller than a phone and its button is sticky, so a message next
+    // to the button or below the fold is a message nobody sees: put it on the
+    // field and bring that field to the middle, clear of the footer.
+    const reject = (field: "name" | "endDate" | "budget", message: string) => {
+      setInvalid({ field, message });
+      const input = form.querySelector<HTMLInputElement>(`[name="${field}"]`);
+      input?.focus({ preventScroll: true });
+      input?.closest("label")?.scrollIntoView({ block: "center" });
+    };
+    if (!name.trim()) return reject("name", t("ledger.nameRequired"));
     // A trip without an end date silently became a standing ledger, which is not
     // what the button offered. Either it ends on a date or it is a group.
-    if (kind === "trip" && endDate === "") return setFailure(t("ledger.endDateRequired"));
+    if (kind === "trip" && endDate === "") return reject("endDate", t("ledger.endDateRequired"));
 
     let budget: number | null = null;
     if (kind === "trip" && budgetRaw.trim() !== "") {
       budget = rupeesToPaise(budgetRaw);
       // Integer paise or nothing - never send a half-parsed amount.
       if (budget === null || budget <= 0) {
-        setFailure(t("ledger.budgetInvalid"));
-        return;
+        return reject("budget", t("ledger.budgetInvalid"));
       }
     }
 
@@ -178,12 +190,15 @@ export function LedgerForm({ kind, onDone }: { kind: LedgerKind; onDone: () => v
     // noValidate: the in-page messages below are the single mechanism. Native
     // bubbles are suppressed in some contexts, and then the button just does nothing.
     <form onSubmit={onSubmit} noValidate>
-      <Field label={t("ledger.name")}>
+      <Field label={t("ledger.name")} error={errorFor("name")}>
         <Input
+          name="name"
+          aria-invalid={invalid?.field === "name"}
           value={name}
           onChange={(e) => {
             setName(e.target.value);
             setFailure("");
+            setInvalid(null);
           }}
           placeholder={t(`ledger.namePlaceholder.${kind}`)}
           required
@@ -208,23 +223,29 @@ export function LedgerForm({ kind, onDone }: { kind: LedgerKind; onDone: () => v
 
       {kind === "trip" && (
         <>
-          <Field label={t("ledger.endDate")}>
+          <Field label={t("ledger.endDate")} error={errorFor("endDate")}>
             <Input
+              name="endDate"
+              aria-invalid={invalid?.field === "endDate"}
               type="date"
               value={endDate}
               onChange={(e) => {
                 setEndDate(e.target.value);
                 setFailure("");
+                setInvalid(null);
               }}
               required
             />
           </Field>
-          <Field label={t("ledger.budgetOptional")}>
+          <Field label={t("ledger.budgetOptional")} error={errorFor("budget")}>
             <Rupees
+              name="budget"
+              aria-invalid={invalid?.field === "budget"}
               value={budgetRaw}
               onChange={(v) => {
                 setBudgetRaw(v);
                 setFailure("");
+                setInvalid(null);
               }}
             />
           </Field>
