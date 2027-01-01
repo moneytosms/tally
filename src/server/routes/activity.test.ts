@@ -146,6 +146,26 @@ describe("GET /ledgers/:ledgerId/activity", () => {
     expect(settled).toMatchObject({ fromName: "Bob", toName: "Ada", amount: 5_000 }); // ₹50.00
   });
 
+  it("keeps a removed settlement in the feed and says who removed it", async () => {
+    await createExpense("L1"); // Bob owes Ada ₹50.00
+    const res = await app.request(
+      req(h, "/api/ledgers/L1/settlements", {
+        method: "POST",
+        json: { fromMemberId: "m_bob", toMemberId: "m_ada", amount: 5_000, method: "upi", note: null }, // ₹50.00
+      }),
+    );
+    const { id } = (await res.json()) as { id: string };
+    await app.request(req(h, `/api/ledgers/L1/settlements/${id}`, { method: "DELETE" }));
+    const events = await feed();
+    expect(kinds(events)).toContain("settled");
+    expect(events.find((e) => e.kind === "removed")).toMatchObject({
+      actorName: "Ada",
+      fromName: "Bob",
+      toName: "Ada",
+      amount: 5_000, // ₹50.00
+    });
+  });
+
   it("distinguishes a forgiven settlement from a payment", async () => {
     await createExpense("L1"); // Bob owes Ada ₹50.00
     await app.request(

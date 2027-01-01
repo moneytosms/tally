@@ -401,6 +401,7 @@ describe("bulk settle: departed members, unresolvable legs, double submit", () =
         declared_at: declaredAt,
         acknowledged_at: null,
         deleted_at: null,
+        deleted_by: null,
       },
     ]);
   });

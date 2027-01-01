@@ -24,7 +24,8 @@ activity.use(PATH, requireSession, requireMember);
 // caller is a member of, so the session is the whole authorisation.
 activity.use("/activity", requireSession);
 
-export type ActivityKind = "added" | "edited" | "deleted" | "settled" | "forgave" | "commented" | "joined" | "left";
+export type ActivityKind =
+  "added" | "edited" | "deleted" | "settled" | "forgave" | "removed" | "commented" | "joined" | "left";
 
 /**
  * One event. `kind` maps to a locale key under `activity.*`; the client does the
@@ -55,7 +56,7 @@ async function buildEvents(db: Db, ledgerId: string): Promise<ActivityEvent[]> {
   const [expenses, revisions, settlements, comments, members, users] = await Promise.all([
     db.listExpensesForActivity(ledgerId),
     db.listRevisionsForActivity(ledgerId),
-    db.listSettlements(ledgerId),
+    db.listSettlementsForActivity(ledgerId),
     db.listLedgerComments(ledgerId),
     db.listMembersForActivity(ledgerId),
     db.listUsers(),
@@ -142,6 +143,19 @@ async function buildEvents(db: Db, ledgerId: string): Promise<ActivityEvent[]> {
       toName: memberName.get(s.toMemberId) ?? null,
       expenseId: null,
     });
+    if (s.deletedAt !== null) {
+      events.push({
+        id: `settlement-removed-${s.id}`,
+        kind: "removed",
+        at: s.deletedAt,
+        actorName: s.deletedBy ? (userName.get(s.deletedBy) ?? null) : null,
+        description: null,
+        amount: s.amount,
+        fromName: memberName.get(s.fromMemberId) ?? null,
+        toName: memberName.get(s.toMemberId) ?? null,
+        expenseId: null,
+      });
+    }
   }
 
   for (const { comment, author } of comments) {

@@ -127,7 +127,7 @@ settlements.delete(
     if (!row) return c.json({ error: "not found" }, 404);
 
     const now = Date.now();
-    await db.softDeleteSettlement(settlementId, now);
+    await db.softDeleteSettlement(settlementId, now, c.var.user.id);
     return c.json({ id: settlementId, deletedAt: now });
   },
 );

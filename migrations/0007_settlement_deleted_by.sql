@@ -1,0 +1,1 @@
+ALTER TABLE `settlements` ADD `deleted_by` text REFERENCES users(id);

@@ -219,7 +219,7 @@ export type Series = {
  *  the phrasing is the client's job, so no English crosses the wire. */
 export type ActivityEvent = {
   id: string;
-  kind: "added" | "edited" | "deleted" | "settled" | "forgave" | "commented" | "joined" | "left";
+  kind: "added" | "edited" | "deleted" | "settled" | "forgave" | "removed" | "commented" | "joined" | "left";
   at: number;
   actorName: string | null;
   description: string | null;

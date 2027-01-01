@@ -847,6 +847,7 @@
     "deleted": "{name} deleted {description}",
     "settled": "{from} settled with {to}",
     "forgave": "{to} forgave what {from} owed",
+    "removed": "{name} removed the settlement from {from} to {to}",
     "commented": "{name} commented on {description}",
     "joined": "{name} joined",
     "left": "{name} left",
@@ -868,6 +869,7 @@
       "deleted": "Expense deleted",
       "settled": "Settlement",
       "forgave": "Debt forgiven",
+      "removed": "Settlement removed",
       "commented": "Comment",
       "joined": "Member joined",
       "left": "Member left"

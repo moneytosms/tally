@@ -15,7 +15,7 @@ Each ledger also has its own **Insights** section: the ledger's total, spending 
 
 ## Activity
 
-Each ledger's **Activity** section is a feed of everything that happened: expenses added, edited or deleted, settlements, written-off debts, comments, and people joining or leaving. Use **Filter** to narrow it by **Person** or **Type**. The **Ledgers** tab shows recent activity from all your ledgers.
+Each ledger's **Activity** section is a feed of everything that happened: expenses added, edited or deleted, settlements recorded or removed, written-off debts, comments, and people joining or leaving. Use **Filter** to narrow it by **Person** or **Type**. The **Ledgers** tab shows recent activity from all your ledgers.
 
 ## Import
 

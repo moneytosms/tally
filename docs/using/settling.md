@@ -41,7 +41,7 @@ tally does not check that the payment went through. It records what you tell it.
 
 ### Take one back
 
-Recorded something by mistake? Tap **Undo** on the message that appears, or **Remove** under **Settlements recorded** at any time. Any member can, and every balance follows. Activity does not show who removed it. An archived ledger has to be reopened first.
+Recorded something by mistake? Tap **Undo** on the message that appears, or **Remove** under **Settlements recorded** at any time. Any member can, and every balance follows. **Activity** shows who removed it. An archived ledger has to be reopened first.
 
 ## Settle everything with one person
 

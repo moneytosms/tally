@@ -104,6 +104,8 @@ type State = {
   /** Deleted expenses, kept so that Undo can put one back. */
   deleted: DExpense[];
   settlements: DSettlement[];
+  /** Removed settlements, kept so that Activity can say so. */
+  removed: Array<DSettlement & { deletedAt: number }>;
   comments: DComment[];
   categories: Category[];
 };
@@ -143,6 +145,7 @@ function seed(): State {
     expenses: [],
     deleted: [],
     settlements: [],
+    removed: [],
     comments: [],
     categories: [
       ["c-food", "Food", "🍽️"],
@@ -351,7 +354,20 @@ function activity(ledgerIds: string[], withLedger: boolean): ActivityEvent[] {
         expenseId: e.id,
         ...extra,
       });
-    for (const s of S.settlements.filter((x) => x.ledgerId === l))
+    for (const s of S.removed.filter((x) => x.ledgerId === l))
+      out.push({
+        id: `r-${s.id}`,
+        kind: "removed",
+        at: s.deletedAt,
+        actorName: S.me.displayName,
+        description: null,
+        amount: s.amount,
+        fromName: name(l, s.fromMemberId),
+        toName: name(l, s.toMemberId),
+        expenseId: null,
+        ...extra,
+      });
+    for (const s of [...S.settlements, ...S.removed].filter((x) => x.ledgerId === l))
       out.push({
         id: `a-${s.id}`,
         kind: s.method === "forgiven" ? "forgave" : "settled",
@@ -496,6 +512,7 @@ function handle(path: string, init?: RequestInit): unknown {
       S.expenses = S.expenses.filter((x) => x.ledgerId !== l.id);
       S.deleted = S.deleted.filter((x) => x.ledgerId !== l.id);
       S.settlements = S.settlements.filter((x) => x.ledgerId !== l.id);
+      S.removed = S.removed.filter((x) => x.ledgerId !== l.id);
       return ok;
     }
     return summary(l);
@@ -675,8 +692,10 @@ function handle(path: string, init?: RequestInit): unknown {
   if (hit(/^DELETE \/ledgers\/([^/]+)\/settlements\/([^/]+)$/)) {
     const row = S.settlements.find((x) => x.id === g(2) && x.ledgerId === g(1));
     if (!row) throw new ApiError(404, "not found", "not_found");
+    const deletedAt = Date.now();
     S.settlements = S.settlements.filter((x) => x !== row);
-    return { id: row.id, deletedAt: Date.now() };
+    S.removed.push({ ...row, deletedAt });
+    return { id: row.id, deletedAt };
   }
   // Mirrors the server: one settlement per ledger for each leg the viewer owes.
   if (key === "POST /settlements/bulk") {
