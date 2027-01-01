@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from "react";
+import { createPortal } from "react-dom";
 import { backStack } from "./backStack";
 import { Button } from "./Button";
 import { t } from "~/client/i18n";
@@ -41,9 +42,9 @@ export function ConfirmDialog({
     if (backStack?.size) return backStack.add(() => onCancelRef.current());
   }, []);
 
-  // Capture phase + stopPropagation: Escape cancels this dialog and nothing
-  // underneath it, so a sheet behind the dialog stays open. Tab cycles inside
-  // the dialog's buttons.
+  // Capture phase + stopPropagation: Escape and Tab belong to this dialog and
+  // nothing underneath it, so a sheet behind the dialog stays open and its focus
+  // trap does not pull focus back. Tab cycles inside the dialog's buttons.
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     const el = panel.current;
@@ -55,6 +56,7 @@ export function ConfirmDialog({
         return;
       }
       if (e.key !== "Tab" || !el) return;
+      e.stopPropagation();
       const buttons = el.querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
       const first = buttons[0];
       const last = buttons[buttons.length - 1];
@@ -78,7 +80,8 @@ export function ConfirmDialog({
     };
   }, []);
 
-  return (
+  // Portalled: inside a sheet, the panel's transform would trap position:fixed.
+  const dialog = (
     <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
       <div aria-hidden="true" className="scrim-enter absolute inset-0" style={{ background: "rgb(0 0 0 / 38%)" }} />
       <div
@@ -110,4 +113,5 @@ export function ConfirmDialog({
       </div>
     </div>
   );
+  return typeof document === "undefined" ? dialog : createPortal(dialog, document.body);
 }
